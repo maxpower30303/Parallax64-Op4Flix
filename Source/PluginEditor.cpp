@@ -82,6 +82,21 @@ namespace p64
             };
         canvas.addAndMakeVisible(initButton);
 
+        // previous / next preset (wraps around, includes the user presets)
+        auto stepPreset = [this](int dir)
+            {
+                const int n = presetBox.getNumItems();
+                if (n <= 0)
+                    return;
+                const int cur = juce::jmax(1, presetBox.getSelectedId());
+                const int next = ((cur - 1 + dir + n) % n) + 1;
+                presetBox.setSelectedId(next, juce::sendNotificationSync);   // loads the preset
+            };
+        presetPrev.onClick = [stepPreset] { stepPreset(-1); };
+        presetNext.onClick = [stepPreset] { stepPreset(1); };
+        canvas.addAndMakeVisible(presetPrev);
+        canvas.addAndMakeVisible(presetNext);
+
         aboutButton.onClick = [this]
             {
                 auto* aw = new juce::AlertWindow("ABOUT",
@@ -276,14 +291,16 @@ namespace p64
         tabEnv.setBounds(596, 14, 68, 24);
         tabEffects.setBounds(670, 14, 100, 24);
         tabTubes.setBounds(776, 14, 74, 24);
-        voicesLed.setBounds(870, 19, 13, 13);
-        voicesLabel.setBounds(888, 14, 92, 22);
-        limiterLed.setBounds(990, 19, 13, 13);
-        limiterLabel.setBounds(1008, 14, 70, 22);
-        aboutButton.setBounds(1122, 14, 62, 24);
-        initButton.setBounds(1190, 14, 52, 24);
-        saveButton.setBounds(1248, 14, 52, 24);
-        presetBox.setBounds(1306, 14, 82, 24);
+        voicesLed.setBounds(864, 19, 13, 13);
+        voicesLabel.setBounds(880, 14, 90, 22);
+        limiterLed.setBounds(974, 19, 13, 13);
+        limiterLabel.setBounds(990, 14, 66, 22);
+        aboutButton.setBounds(1062, 14, 50, 24);
+        initButton.setBounds(1116, 14, 42, 24);
+        saveButton.setBounds(1162, 14, 42, 24);
+        presetPrev.setBounds(1208, 14, 22, 24);
+        presetBox.setBounds(1234, 14, 128, 24);
+        presetNext.setBounds(1366, 14, 22, 24);
 
         if (page == Page::Engine)
         {

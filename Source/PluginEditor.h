@@ -224,6 +224,7 @@ namespace p64
         // header: logo image (embedded PNG) with the text title as fallback
         juce::ImageComponent logo;
         juce::Label titleLabel, voicesLabel, limiterLabel;
+        juce::TextButton presetPrev{ "<" }, presetNext{ ">" };
         juce::TextButton tabEngine{ "ENGINE" }, tabMod{ "MOD" }, tabEnv{ "ENV" },
             tabEffects{ "EFFECTS" }, tabTubes{ "TUBES" },
             initButton{ "INIT" }, saveButton{ "SAVE" },
