@@ -10,6 +10,7 @@ namespace p64
         {
             auto& p = shared.op[o];
             p.mode = state.getRawParameterValue(pid::op(o, "mode"));
+            p.wave = state.getRawParameterValue(pid::op(o, "wave"));
             p.ratio = state.getRawParameterValue(pid::op(o, "ratio"));
             p.fixed = state.getRawParameterValue(pid::op(o, "fixed"));
             p.level = state.getRawParameterValue(pid::op(o, "level"));
@@ -61,6 +62,15 @@ namespace p64
                 shared.matrix[s * 4 + d] = state.getRawParameterValue(pid::matrix(s, d));
 
         shared.masterGain = state.getRawParameterValue("master.gain");
+        for (int i = 0; i < 4; ++i)
+        {
+            shared.modSlot[i].src = state.getRawParameterValue(pid::modSlot(i, "src"));
+            shared.modSlot[i].dst = state.getRawParameterValue(pid::modSlot(i, "dst"));
+            shared.modSlot[i].amt = state.getRawParameterValue(pid::modSlot(i, "amt"));
+        }
+        shared.glide = state.getRawParameterValue(pid::amp("glide"));
+        shared.width = state.getRawParameterValue("master.width");
+        shared.mono = state.getRawParameterValue(pid::amp("mono"));
     }
 
     void FMSynthEngine::prepare(double sampleRate, int samplesPerBlock)
@@ -88,6 +98,14 @@ namespace p64
 
         heldNotes.clear();
         pendingOffs.clear();
+        heldNotes.reserve(128);
+        pendingOffs.reserve(128);
+        arpPitches.reserve(128);
+        arpSeq.reserve(128 * 4);
+        monoStack.clear();
+        monoStack.reserve(128);
+        playMidi.clear();
+        playMidi.ensureSize(8192);
         arpAbsSample = 0;
         arpFrac = 0.0;
         arpPos = 0;
@@ -117,6 +135,11 @@ namespace p64
         for (const auto md : midi)
         {
             const auto& msg = md.getMessage();
+            if (msg.isController() && msg.getControllerNumber() == 1)
+                shared.modWheel.store((float)msg.getControllerValue() / 127.0f, std::memory_order_relaxed);
+            else if (msg.isChannelPressure())
+                shared.aftertouch.store((float)msg.getChannelPressureValue() / 127.0f, std::memory_order_relaxed);
+
             if (msg.isNoteOn())        ++heldKeyCount;
             else if (msg.isNoteOff())   heldKeyCount = juce::jmax(0, heldKeyCount - 1);
         }
@@ -179,13 +202,13 @@ namespace p64
                         o.shValue = o.rng.nextFloat() * 2.0f - 1.0f;
                     v = o.shValue;
                     break;
-                default: v = (float)std::sin(juce::MathConstants<double>::twoPi * o.phase); break;
+                default: v = SinTable::instance().get((float)o.phase); break;
                 }
 
-                const float shaped = v * lfoEnv[l].getNextSample();
-                lfoBuf[l][(size_t)i] = shaped;
-                shared.lfoUi[l].store(shaped, std::memory_order_relaxed);
+                lfoBuf[l][(size_t)i] = v * lfoEnv[l].getNextSample();
             }
+            if (n > 0)
+                shared.lfoUi[l].store(lfoBuf[l][(size_t)(n - 1)], std::memory_order_relaxed);
         }
 
         //==========================================================================
@@ -215,11 +238,56 @@ namespace p64
             }
         }
 
-        juce::MidiBuffer playMidi;
+        playMidi.clear();
 
         if (!arpOn)
         {
-            playMidi = midi;
+            const bool mono = shared.mono != nullptr && shared.mono->load(std::memory_order_relaxed) > 0.5f;
+            if (!mono)
+            {
+                monoStack.clear();
+                playMidi.addEvents(midi, 0, -1, 0);   // no allocation once capacity is reserved
+            }
+            else
+            {
+                // MONO, last-note priority: releasing the sounding key while others
+                // are still held re-triggers the previous one (voice 0 is the only
+                // voice that accepts notes, so it is stolen softly).
+                for (const auto md : midi)
+                {
+                    const auto& m = md.getMessage();
+                    const int pos = md.samplePosition;
+                    if (m.isNoteOn())
+                    {
+                        const int note = m.getNoteNumber();
+                        monoStack.erase(std::remove(monoStack.begin(), monoStack.end(), note), monoStack.end());
+                        monoStack.push_back(note);
+                        playMidi.addEvent(m, pos);
+                    }
+                    else if (m.isNoteOff())
+                    {
+                        const int note = m.getNoteNumber();
+                        auto it = std::find(monoStack.begin(), monoStack.end(), note);
+                        if (it == monoStack.end())
+                        {
+                            playMidi.addEvent(m, pos);   // e.g. played before switching to MONO
+                            continue;
+                        }
+                        const bool wasTop = (it == monoStack.end() - 1);
+                        monoStack.erase(it);
+                        if (!wasTop)
+                            continue;                     // a background key: nothing to do
+                        playMidi.addEvent(m, pos);
+                        if (!monoStack.empty())
+                            playMidi.addEvent(juce::MidiMessage::noteOn(m.getChannel(), monoStack.back(),
+                                (juce::uint8)arpVel), pos);
+                    }
+                    else
+                    {
+                        playMidi.addEvent(m, pos);
+                    }
+                }
+            }
 
             // HANG FIX: when the arp was just switched off, any notes it started
             // and whose gate note-off is still pending must receive that note-off
@@ -261,13 +329,13 @@ namespace p64
             // expand held pitches over octaves
             const int octaves = shared.arp.octaves != nullptr
                 ? juce::jlimit(1, 4, (int)shared.arp.octaves->load()) : 1;
-            std::vector<int> pitches;
-            pitches.reserve(heldNotes.size());
+            auto& pitches = arpPitches;
+            auto& seq = arpSeq;
+            pitches.clear();
             for (auto& hn : heldNotes)
                 pitches.push_back(hn.first);
             std::sort(pitches.begin(), pitches.end());
-            std::vector<int> seq;
-            seq.reserve(pitches.size() * (size_t)octaves);
+            seq.clear();
             for (int o = 0; o < octaves; ++o)
                 for (int p : pitches)
                     seq.push_back(p + 12 * o);

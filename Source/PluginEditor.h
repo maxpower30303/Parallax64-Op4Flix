@@ -58,12 +58,32 @@ namespace p64
             arpBox("ARPEGGIATOR  -  HOLD NOTES, STEPS FIRE AT RATE"),
             meterBox("OUTPUT"),
             gain(s, "master.gain", "GAIN", true),
+            width(s, "master.width", "WIDTH", true),
+            glide(s, pid::amp("glide"), "GLIDE"),
             a(s, "amp.attack", "A"), d(s, "amp.decay", "D"),
             su(s, "amp.sustain", "S"), r(s, "amp.release", "R"),
             arp(s),
             peakMeter(peakSrc, true),
             cpu(cpuSrc)
         {
+            // POLY / MONO voice mode switch (left of the amp envelope)
+            for (auto* b : { &polyBtn, &monoBtn })
+                addAndMakeVisible(*b);
+            addAndMakeVisible(glide);
+            glide.slider.setTextValueSuffix(" s");
+            glide.slider.setPopupDisplayEnabled(true, true, nullptr);
+            monoAttach = std::make_unique<juce::ParameterAttachment>(
+                *s.getParameter(pid::amp("mono")),
+                [this](float v)
+                {
+                    const bool mono = v > 0.5f;
+                    monoBtn.setToggleState(mono, juce::dontSendNotification);
+                    polyBtn.setToggleState(!mono, juce::dontSendNotification);
+                });
+            monoAttach->sendInitialUpdate();
+            polyBtn.onClick = [this] { monoAttach->setValueAsCompleteGesture(0.0f); };
+            monoBtn.onClick = [this] { monoAttach->setValueAsCompleteGesture(1.0f); };
+
             addAndMakeVisible(envBox);
             addAndMakeVisible(arpBox);
             addAndMakeVisible(meterBox);
@@ -88,26 +108,33 @@ namespace p64
             cpuLabel.setColour(juce::Label::outlineColourId, juce::Colours::transparentBlack);
             cpuLabel.setJustificationType(juce::Justification::centredLeft);
 
+            meterBox.addAndMakeVisible(width);
             meterBox.addAndMakeVisible(levelLabel);
             meterBox.addAndMakeVisible(peakMeter);
             meterBox.addAndMakeVisible(cpuLabel);
             meterBox.addAndMakeVisible(cpu);
 
-            version.setText("PARALLAX64 // OP4FLIX  v0.2.1  -  8 VOICES  -  RIGHTCLICK A KNOB = MIDI LEARN",
-                juce::dontSendNotification);
-            version.setFont(Theme::font(12.0f));
-            version.setColour(juce::Label::textColourId, Theme::c(Theme::textDim));
-            addAndMakeVisible(version);
         }
 
         void resized() override
         {
             auto area = getLocalBounds().reduced(10);
-            version.setBounds(getLocalBounds().removeFromBottom(16).reduced(10, 0));
 
-            const int envW = 360, arpW = 580, meterW = 320, gap = 20;
-            const int totalW = envW + arpW + meterW + gap * 2;
-            const int x0 = area.getX() + juce::jmax(0, (area.getWidth() - totalW) / 2);
+            const int envW = 360, arpW = 580, meterW = 320, gap = 20, modeW = 54, modeGap = 8;
+            const int totalW = modeW + modeGap + envW + arpW + meterW + gap * 2;
+            const int xStart = area.getX() + juce::jmax(0, (area.getWidth() - totalW) / 2);
+            const int x0 = xStart + modeW + modeGap;
+
+            {
+                auto col = juce::Rectangle<int>(xStart, area.getY(), modeW, area.getHeight());
+                const int bh = 24;
+                col.removeFromTop(4);
+                polyBtn.setBounds(col.removeFromTop(bh));
+                col.removeFromTop(4);
+                monoBtn.setBounds(col.removeFromTop(bh));
+                col.removeFromTop(4);
+                glide.setBounds(col);
+            }
             const int h = area.getHeight();
 
             envBox.setBounds(x0, area.getY(), envW, h);
@@ -129,6 +156,8 @@ namespace p64
             arp.setBounds(arpBox.getLocalBounds().reduced(10).withTrimmedTop(28));
 
             auto mb = meterBox.getLocalBounds().reduced(10).withTrimmedTop(28);
+            width.setBounds(mb.removeFromLeft(74).withSizeKeepingCentre(74, mb.getHeight() - 10));
+            mb.removeFromLeft(6);
             const int rowH = (mb.getHeight() - 12) / 2;
             const int rowW = juce::jmin(mb.getWidth() - 8, 280);
 
@@ -143,7 +172,11 @@ namespace p64
 
         Panel envBox, arpBox, meterBox;
 
-        Rotary gain;
+        juce::TextButton polyBtn{ "POLY" }, monoBtn{ "MONO" };
+        std::unique_ptr<juce::ParameterAttachment> monoAttach;
+
+        Rotary gain, width;
+        Rotary glide;
         VSlider a, d, su, r;
 
         ArpStrip arp;
@@ -152,8 +185,6 @@ namespace p64
         LedMeter peakMeter;
         juce::Label cpuLabel;
         CpuMeter cpu;
-
-        juce::Label version;
     };
 
     class Parallax64Op4FlixAudioProcessorEditor : public juce::AudioProcessorEditor,

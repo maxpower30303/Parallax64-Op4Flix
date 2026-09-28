@@ -11,6 +11,12 @@ namespace p64
         addAndMakeVisible(mode);
         addAndMakeVisible(meter);
 
+        for (auto* w : { "SINE", "HALF", "ABS", "SAW", "SQUARE", "TRI" })
+            waveBox.addItem(w, waveBox.getNumItems() + 1);
+        addAndMakeVisible(waveBox);
+        waveAttach = std::make_unique<juce::ComboBoxParameterAttachment>(
+            *apvts.getParameter(pid::op(index, "wave")), waveBox, nullptr);
+
         auto makeRotary = [&](const char* leaf, const char* text)
             {
                 auto r = std::make_unique<Rotary>(apvts, pid::op(index, leaf), text, true);
@@ -43,7 +49,10 @@ namespace p64
 
         // mode switch: large block on the right edge so "RATIO"/"FIXED" is
         // fully visible (LED + complete word)
-        mode.setBounds(area.removeFromRight(96).withSizeKeepingCentre(92, 38));
+        auto right = area.removeFromRight(96);
+        mode.setBounds(right.removeFromTop(38).reduced(2, 0));
+        right.removeFromTop(6);
+        waveBox.setBounds(right.removeFromTop(28).reduced(2, 0));
         area.removeFromRight(8);
 
         // LEVEL, RATIO and HZ share the remaining width equally (symmetric)

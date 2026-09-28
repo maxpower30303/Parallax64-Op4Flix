@@ -227,6 +227,13 @@ namespace p64
             if (bypassed && !gain.isSmoothing())
                 return;
 
+            // settled fully-on: no crossfade needed, skip the copy + mix loop
+            if (!bypassed && !gain.isSmoothing())
+            {
+                fx(buffer);
+                return;
+            }
+
             dry.makeCopyOf(buffer, true);
             fx(buffer);
 

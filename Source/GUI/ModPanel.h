@@ -51,6 +51,13 @@ namespace p64
         std::unique_ptr<Rotary> fCut, fReso, fKbt, fEnv;
         std::unique_ptr<VSlider> fA, fD, fS, fR;
 
+        // performance modulation: 4 slots of SOURCE -> DEST @ AMOUNT
+        Panel slotBox;
+        juce::ComboBox slotSrc[4], slotDst[4];
+        juce::Slider slotAmt[4];
+        std::unique_ptr<juce::ComboBoxParameterAttachment> slotSrcAttach[4], slotDstAttach[4];
+        std::unique_ptr<juce::SliderParameterAttachment> slotAmtAttach[4];
+
         Panel lfoBox1, lfoBox2;
         juce::ComboBox lfoWave[2];
         std::unique_ptr<juce::ComboBoxParameterAttachment> waveAttach[2];

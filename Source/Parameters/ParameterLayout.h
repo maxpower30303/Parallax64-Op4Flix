@@ -41,6 +41,8 @@ namespace p64
 
             choice(pid::op(i, "mode"), "Op" + n + " Mode", { "Ratio", "Fixed" }, 0);
 
+            choice(pid::op(i, "wave"), "Op" + n + " Wave", { "Sine", "Half", "Abs", "Saw", "Square", "Tri" }, 0);
+
             NormalisableRange<float> rr(0.25f, 16.0f); rr.setSkewForCentre(1.0f);
             flt(pid::op(i, "ratio"), "Op" + n + " Ratio", rr, ratios[i]);
 
@@ -72,6 +74,21 @@ namespace p64
         flt(pid::amp ("sustain"), "Amp Sustain", asr, 0.800f);
         NormalisableRange<float> arr(0.005f, 8.0f); arr.setSkewForCentre(0.5f);
         flt(pid::amp ("release"), "Amp Release", arr, 0.350f);
+
+        layout.add(std::make_unique<AudioParameterBool>(ParameterID{ pid::amp("mono"), v }, "Mono", false));
+        NormalisableRange<float> glr(0.0f, 2.0f); glr.setSkewForCentre(0.2f);
+        flt(pid::amp("glide"), "Glide Time", glr, 0.0f);
+
+        // ---- performance modulation slots ---------------------------------------
+        for (int i = 0; i < 4; ++i)
+        {
+            const auto n = String(i + 1);
+            choice(pid::modSlot(i, "src"), "Mod" + n + " Source",
+                { "Off", "Velocity", "ModWheel", "Aftertouch", "Key" }, 0);
+            choice(pid::modSlot(i, "dst"), "Mod" + n + " Dest",
+                { "Cutoff", "Op1 Level", "Op2 Level", "Op3 Level", "Op4 Level", "Pitch", "Volume" }, 0);
+            flt(pid::modSlot(i, "amt"), "Mod" + n + " Amount", NormalisableRange<float>(-1.0f, 1.0f), 0.0f);
+        }
 
         // ---- modulation matrix -------------------------------------------------
         NormalisableRange<float> mr(-1.0f, 1.0f); mr.interval = 0.01f;
@@ -182,6 +199,7 @@ namespace p64
         flt(pid::fx("reverb", "width"), "Reverb Width", NormalisableRange<float>(0.0f, 1.0f), 1.0f);
         flt(pid::fx("reverb", "mix"), "Reverb Mix", NormalisableRange<float>(0.0f, 1.0f), 0.25f);
 
+        flt("master.width", "Stereo Width", NormalisableRange<float>(0.0f, 1.0f), 0.3f);
         flt("master.gain", "Master Gain", NormalisableRange<float>(-60.0f, 6.0f), -6.0f);
 
         return layout;

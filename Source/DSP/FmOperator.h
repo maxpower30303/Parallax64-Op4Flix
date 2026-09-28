@@ -11,9 +11,12 @@ namespace p64
     class FmOperator
     {
     public:
+        // sample rate only - keeps phase/envelope (used when a ringing voice is stolen)
+        void setSampleRate(double sampleRate) { env.setSampleRate(sampleRate); }
+
         void prepare(double sampleRate)
         {
-            env.setSampleRate(sampleRate);
+            setSampleRate(sampleRate);
             reset();
         }
 
@@ -23,6 +26,8 @@ namespace p64
             out = 0.0f;
             env.reset();
         }
+
+        void setWave(int w) { tab = &WaveBank::instance().get(w); }
 
         void setEnvelope(const Adsr::Parameters& p) { env.setParameters(p); }
 
@@ -42,7 +47,7 @@ namespace p64
         {
             phase += inc;
             phase -= std::floor(phase);
-            out = softClip(sinTab.get(phase + modIn) * env.getNextSample() * levelVel);
+            out = softClip(tab->get(phase + modIn) * env.getNextSample() * levelVel);
             return out;
         }
 
@@ -51,6 +56,6 @@ namespace p64
     private:
         float phase = 0.0f;
         Adsr env;
-        const SinTable& sinTab = SinTable::instance();
+        const SinTable* tab = &WaveBank::instance().get(0);
     };
 }

@@ -9,9 +9,10 @@ namespace p64
     class FMVoice : public juce::SynthesiserVoice
     {
     public:
-        explicit FMVoice(FMSynthEngine& engine);
+        FMVoice(FMSynthEngine& engine, int voiceIndex);
 
-        bool canPlaySound(juce::SynthesiserSound*) override { return true; }
+        // in MONO mode only voice 0 accepts new notes (already ringing voices finish their release)
+        bool canPlaySound(juce::SynthesiserSound*) override;
         // JUCE 9: startNote now takes the current pitch wheel position as 4th arg
         void startNote(int midiNote, float velocity, juce::SynthesiserSound*, int currentPitchWheelPosition) override;
         void stopNote(float velocity, bool allowTailOff) override;
@@ -22,8 +23,10 @@ namespace p64
 
     private:
         void refreshBlockParams();
+        void computeMods();   // performance-mod slots -> mCut/mPitch/mVol/mOp
 
         FMSynthEngine& engine;
+        const int voiceIndex;
         FmOperator ops[4];
         Adsr ampEnv;
 
@@ -64,6 +67,8 @@ namespace p64
         bool lp24 = false;
         float kt = 1.0f;          // keytrack factor, per block
         float nyq = 20000.0f;     // cutoff clamp, set on note start
+        float fltG = 0.0f, fltK = 1.0f;   // cached filter coefficients (control rate)
+        int   ctrlCount = 0;              // samples until the next coefficient refresh
 
         // per-voice parameter smoothers (~20 ms) for click-free automation
         juce::SmoothedValue<float> matrixSmooth[16];
@@ -75,9 +80,20 @@ namespace p64
         int   modes[4] = { 0, 0, 0, 0 };
         float fixedHz[4] = { 220.0f, 220.0f, 220.0f, 220.0f };
 
+        // performance modulation (velocity / modwheel / aftertouch / key), smoothed ~10 ms
+        float velNorm = 1.0f, keyNorm = 0.5f;
+        float mCut = 0.0f, mPitch = 0.0f, mVol = 1.0f, mOp[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+        juce::SmoothedValue<float> glideS;   // octave offset from the target pitch, ramps to 0
+        juce::SmoothedValue<float> modCutS, modPitchS, modVolS, modOpS[4];
+
         float baseFreq = 440.0f;
         float bendFactor = 1.0f;   // +-2 semitones
         float velocityGain = 1.0f;
         bool running = false;
+
+        // stereo placement: pan position in [-1,1] chosen per note, scaled by the
+        // WIDTH knob; gains are ramped across each block (no zipper on the knob)
+        float panPos = 0.0f;
+        float panGainL = 0.7071f, panGainR = 0.7071f;
     };
 }

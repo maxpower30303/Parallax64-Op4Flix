@@ -34,5 +34,8 @@ namespace p64::pid
 
     inline juce::String arpStep(int i) { return "arp.step" + juce::String(i + 1); }
 
+    // performance modulation slots (source -> destination, bipolar amount)
+    inline juce::String modSlot(int i, const char* leaf) { return "mod" + juce::String(i + 1) + "." + leaf; }
+
     inline juce::String tubes(const char* leaf) { return juce::String("tubes.") + leaf; }
 }

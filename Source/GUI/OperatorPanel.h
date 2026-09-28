@@ -25,6 +25,8 @@ namespace p64
         int index;
         juce::AudioProcessorValueTreeState& apvts;
         ModeSwitch mode;
+        juce::ComboBox waveBox;
+        std::unique_ptr<juce::ComboBoxParameterAttachment> waveAttach;
         LedMeter meter;
         std::unique_ptr<juce::ParameterAttachment> modeWatch;
         std::unique_ptr<Rotary> ratio, fixedHz, level;

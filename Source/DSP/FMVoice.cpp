@@ -10,8 +10,14 @@ namespace p64
     // Headroom trim: four operators can sum up at full level per voice.
     static constexpr float kVoiceTrim = 0.5f;
 
-    FMVoice::FMVoice(FMSynthEngine& e) : engine(e)
+    FMVoice::FMVoice(FMSynthEngine& e, int idx) : engine(e), voiceIndex(idx)
     {
+    }
+
+    bool FMVoice::canPlaySound(juce::SynthesiserSound*)
+    {
+        return voiceIndex == 0 || engine.shared.mono == nullptr
+            || engine.shared.mono->load(std::memory_order_relaxed) < 0.5f;
     }
 
     void FMVoice::startNote(int midiNote, float velocity, juce::SynthesiserSound*, int)
@@ -23,19 +29,80 @@ namespace p64
         // phase - that was the source of the micro-clicks on dense playing.
         const bool steal = running && ampEnv.isActive();
 
+        const float oldActual = baseFreq * std::exp2f(glideS.getCurrentValue());
         baseFreq = (float)juce::MidiMessage::getMidiNoteInHertz(midiNote);
+
+        // PORTAMENTO: start from where the pitch is now (steal) or from the last
+        // note played anywhere (fresh voice); ramp linearly in octaves to 0
+        {
+            const float gt = engine.shared.glide != nullptr ? engine.shared.glide->load(std::memory_order_relaxed) : 0.0f;
+            const float last = engine.shared.lastFreq.load(std::memory_order_relaxed);
+            const float from = steal ? oldActual : last;
+            glideS.reset(sr, (double)juce::jmax(gt, 0.0f));
+            if (gt > 0.001f && from > 1.0f)
+            {
+                glideS.setCurrentAndTargetValue(std::log2(from / baseFreq));
+                glideS.setTargetValue(0.0f);
+            }
+            else
+            {
+                glideS.setCurrentAndTargetValue(0.0f);
+            }
+            engine.shared.lastFreq.store(baseFreq, std::memory_order_relaxed);
+        }
         velocityGain = 0.15f + 0.85f * velocity;
+        velNorm = velocity;
+        keyNorm = juce::jlimit(0.0f, 1.0f, ((float)midiNote - 36.0f) / 60.0f);
         nyq = 0.45f * (float)sr;
 
         engine.shared.noteFlash.fetch_add(1, std::memory_order_relaxed);
 
         ampEnv.setSampleRate(sr);
         filterEnv.setSampleRate(sr);
+        // on a steal the operators/filter keep phase, envelope and state (soft
+        // retrigger below); only a fresh voice is reset
         for (auto& o : ops)
-            o.prepare(sr);
+        {
+            if (steal) o.setSampleRate(sr);
+            else       o.prepare(sr);
+        }
 
-        svfA.reset();
-        svfB.reset();
+        if (!steal)
+        {
+            svfA.reset();
+            svfB.reset();
+        }
+        ctrlCount = 0;
+
+        computeMods();
+        {
+            auto snapMod = [&](juce::SmoothedValue<float>& sv, float v)
+                {
+                    sv.reset(sr, 0.01);
+                    if (steal) sv.setTargetValue(v);
+                    else       sv.setCurrentAndTargetValue(v);
+                };
+            snapMod(modCutS, mCut);
+            snapMod(modPitchS, mPitch);
+            snapMod(modVolS, mVol);
+            for (int o = 0; o < 4; ++o)
+                snapMod(modOpS[o], mOp[o]);
+        }
+
+        if (!steal)
+        {
+            // golden-ratio sequence: consecutive notes land far apart. MONO stays centred.
+            const bool mono = engine.shared.mono != nullptr
+                && engine.shared.mono->load(std::memory_order_relaxed) > 0.5f;
+            const unsigned c = engine.shared.panCounter.fetch_add(1, std::memory_order_relaxed);
+            const float frac = std::fmod((float)(c % 65536u) * 0.618034f, 1.0f);
+            panPos = mono ? 0.0f : frac * 2.0f - 1.0f;
+            // start at the target so the first block does not ramp from the old position
+            const float w = engine.shared.width != nullptr ? engine.shared.width->load() : 0.0f;
+            const float a = (panPos * w * 0.5f + 0.5f) * juce::MathConstants<float>::halfPi;
+            panGainL = std::cos(a) * juce::MathConstants<float>::sqrt2;   // centre = unity, so
+            panGainR = std::sin(a) * juce::MathConstants<float>::sqrt2;   // WIDTH 0 = old level
+        }
 
         auto snap = [sr](juce::SmoothedValue<float>& sv, float v)
             {
@@ -133,13 +200,57 @@ namespace p64
         bendFactor = std::pow(2.0f, (float)(newValue - 8192) / 8192.0f * 2.0f / 12.0f);
     }
 
+    // amount > 0: source 0 -> (1-amt), source 1 -> full; amount < 0 inverts.
+    // Never boosts above the knob value, so it cannot blow up the FM matrix.
+    static inline float attenuate(float amt, float src) noexcept
+    {
+        return amt >= 0.0f ? 1.0f - amt * (1.0f - src) : 1.0f + amt * src;
+    }
+
+    void FMVoice::computeMods()
+    {
+        mCut = 0.0f; mPitch = 0.0f; mVol = 1.0f;
+        for (auto& o : mOp) o = 1.0f;
+
+        for (auto& slot : engine.shared.modSlot)
+        {
+            const int srcI = (int)slot.src->load(std::memory_order_relaxed);
+            if (srcI == 0)
+                continue;
+
+            float sv = 0.0f;
+            switch (srcI)
+            {
+            case 1:  sv = velNorm; break;
+            case 2:  sv = engine.shared.modWheel.load(std::memory_order_relaxed); break;
+            case 3:  sv = engine.shared.aftertouch.load(std::memory_order_relaxed); break;
+            default: sv = keyNorm; break;
+            }
+
+            const float amt = slot.amt->load(std::memory_order_relaxed);
+            const int dst = (int)slot.dst->load(std::memory_order_relaxed);
+            if (dst == 0)                 mCut += amt * sv * 4.0f;      // octaves
+            else if (dst >= 1 && dst <= 4) mOp[dst - 1] *= attenuate(amt, sv);
+            else if (dst == 5)            mPitch += amt * sv * 12.0f;   // semitones
+            else                          mVol *= attenuate(amt, sv);
+        }
+    }
+
     void FMVoice::refreshBlockParams()
     {
+        computeMods();
+        modCutS.setTargetValue(mCut);
+        modPitchS.setTargetValue(mPitch);
+        modVolS.setTargetValue(mVol);
+        for (int o = 0; o < 4; ++o)
+            modOpS[o].setTargetValue(mOp[o]);
+
         for (int o = 0; o < 4; ++o)
         {
             auto& src = engine.shared.op[o];
             modes[o] = (int)src.mode->load(std::memory_order_relaxed);
             fixedHz[o] = src.fixed->load(std::memory_order_relaxed);
+            ops[o].setWave((int)src.wave->load(std::memory_order_relaxed));
 
             Adsr::Parameters p;
             p.attack = src.attack->load();
@@ -205,6 +316,48 @@ namespace p64
         const float srLocal = (float)getSampleRate();
         float opMax[4]{ 0.0f, 0.0f, 0.0f, 0.0f };
 
+        // equal-power pan target for this block, ramped from the previous gains
+        const float width = engine.shared.width != nullptr ? engine.shared.width->load(std::memory_order_relaxed) : 0.0f;
+        const float pa = (panPos * width * 0.5f + 0.5f) * juce::MathConstants<float>::halfPi;
+        const float tgtL = std::cos(pa) * juce::MathConstants<float>::sqrt2;
+        const float tgtR = std::sin(pa) * juce::MathConstants<float>::sqrt2;
+        const float invN = 1.0f / (float)numSamples;
+        const float stepL = (tgtL - panGainL) * invN, stepR = (tgtR - panGainR) * invN;
+
+        // Matrix / level / ratio almost never move: when nothing is smoothing,
+        // read them once per block and only visit the routes that are non-zero.
+        bool moving = false;
+        for (int i = 0; i < 16; ++i)  moving |= matrixSmooth[i].isSmoothing();
+        for (int o = 0; o < 4; ++o)   moving |= levelSmooth[o].isSmoothing() || ratioSmooth[o].isSmoothing();
+
+        float m[16], lvl[4], rat[4];
+        int   routeSrc[16], routeDst[16], numRoutes = 0;
+        float routeAmt[16];
+        for (int i = 0; i < 16; ++i)
+            m[i] = matrixSmooth[i].getTargetValue();
+        for (int o = 0; o < 4; ++o)
+        {
+            lvl[o] = levelSmooth[o].getTargetValue() * velocityGain;
+            rat[o] = ratioSmooth[o].getTargetValue();
+        }
+        if (!moving)
+            for (int i = 0; i < 16; ++i)
+                if (m[i] != 0.0f)
+                {
+                    routeSrc[numRoutes] = i >> 2;
+                    routeDst[numRoutes] = i & 3;
+                    routeAmt[numRoutes] = m[i];
+                    ++numRoutes;
+                }
+
+        auto next = [](juce::SmoothedValue<float>& sv) noexcept
+            {
+                return sv.isSmoothing() ? sv.getNextValue() : sv.getTargetValue();
+            };
+
+        // filter coefficients are refreshed every kCtrl samples (tan/exp2 are costly)
+        constexpr int kCtrl = 8;
+
         // index into the engine's per-sample LFO buffers, aligned to startSample
         // (voices can start mid-block - a fixed 0 here caused tiny mod jumps)
         int idx = startSample;
@@ -215,42 +368,63 @@ namespace p64
             ++idx;
 
             // smooth all mod amounts once per sample (regardless of filter state)
-            const float p1 = pitch1S.getNextValue();
-            const float p2 = pitch2S.getNextValue();
-            const float c1 = cut1S.getNextValue();
-            const float c2 = cut2S.getNextValue();
-            const float t1 = trem1S.getNextValue();
-            const float t2 = trem2S.getNextValue();
-            const float eA = envAmtS.getNextValue();
-            const float co = cutoffS.getNextValue();
-            const float re = resoS.getNextValue();
+            const float p1 = next(pitch1S);
+            const float p2 = next(pitch2S);
+            const float c1 = next(cut1S);
+            const float c2 = next(cut2S);
+            const float t1 = next(trem1S);
+            const float t2 = next(trem2S);
+            const float eA = next(envAmtS);
+            const float co = next(cutoffS);
+            const float re = next(resoS);
 
-            const float f0 = baseFreq * bendFactor * std::exp2f(p1 * lv0 + p2 * lv1);
-
-            float inc[4], lvl[4], m[16];
+            const float mc = next(modCutS);
+            const float mp = next(modPitchS);
+            const float mv = next(modVolS);
+            const float go = next(glideS);
+            float mo[4];
             for (int o = 0; o < 4; ++o)
-            {
-                const float rat = ratioSmooth[o].getNextValue();
-                const float f = (modes[o] == 0 ? f0 * rat : fixedHz[o]);
-                inc[o] = f * invSR;
-                lvl[o] = levelSmooth[o].getNextValue() * velocityGain;
-            }
-            for (int i = 0; i < 16; ++i)
-                m[i] = matrixSmooth[i].getNextValue();
+                mo[o] = next(modOpS[o]);
 
-            // Column sums: how much modulation each destination operator receives
-            // from all four sources (matrix index = src*4 + dst).
-            float mod[4];
-            for (int d = 0; d < 4; ++d)
-                mod[d] = m[0 * 4 + d] * ops[0].out
-                + m[1 * 4 + d] * ops[1].out
-                + m[2 * 4 + d] * ops[2].out
-                + m[3 * 4 + d] * ops[3].out;
+            const float f0 = (p1 != 0.0f || p2 != 0.0f || mp != 0.0f || go != 0.0f)
+                ? baseFreq * bendFactor * std::exp2f(p1 * lv0 + p2 * lv1 + mp * (1.0f / 12.0f) + go)
+                : baseFreq * bendFactor;
+
+            if (moving)
+            {
+                for (int o = 0; o < 4; ++o)
+                {
+                    rat[o] = ratioSmooth[o].getNextValue();
+                    lvl[o] = levelSmooth[o].getNextValue() * velocityGain;
+                }
+                for (int i = 0; i < 16; ++i)
+                    m[i] = matrixSmooth[i].getNextValue();
+            }
+
+            float inc[4];
+            for (int o = 0; o < 4; ++o)
+                inc[o] = (modes[o] == 0 ? f0 * rat[o] : fixedHz[o]) * invSR;
+
+            // Modulation each destination operator receives (matrix index = src*4 + dst)
+            float mod[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+            if (moving)
+            {
+                for (int d = 0; d < 4; ++d)
+                    mod[d] = m[0 * 4 + d] * ops[0].out
+                    + m[1 * 4 + d] * ops[1].out
+                    + m[2 * 4 + d] * ops[2].out
+                    + m[3 * 4 + d] * ops[3].out;
+            }
+            else
+            {
+                for (int r = 0; r < numRoutes; ++r)
+                    mod[routeDst[r]] += routeAmt[r] * ops[routeSrc[r]].out;
+            }
 
             float sum = 0.0f;
             for (int o = 0; o < 4; ++o)
             {
-                sum += ops[o].process(mod[o] * kDeviation, inc[o], lvl[o]);
+                sum += ops[o].process(mod[o] * kDeviation, inc[o], lvl[o] * mo[o]);
                 opMax[o] = juce::jmax(opMax[o], std::abs(ops[o].out));
             }
 
@@ -260,17 +434,23 @@ namespace p64
             // per-voice filter: FM sum -> filter -> amp
             if (filterType != 0)
             {
-                const float oct = eA * filterEnv.getNextSample() + c1 * lv0 + c2 * lv1;
-                float fc = co * kt * std::exp2f(oct);
-                fc = juce::jlimit(20.0f, nyq, fc);
+                const float envV = filterEnv.getNextSample();   // advance every sample
+                if (ctrlCount == 0)
+                {
+                    const float oct = eA * envV + c1 * lv0 + c2 * lv1 + mc;
+                    float fc = co * kt * std::exp2f(oct);
+                    fc = juce::jlimit(20.0f, nyq, fc);
 
-                const float g = std::tan(juce::MathConstants<float>::pi * fc / srLocal);
-                const float k = juce::jlimit(0.08f, 2.0f,
-                    1.0f / juce::jmax(0.5f, re));   // k = 1/Q
+                    fltG = std::tan(juce::MathConstants<float>::pi * fc / srLocal);
+                    fltK = juce::jlimit(0.08f, 2.0f,
+                        1.0f / juce::jmax(0.5f, re));   // k = 1/Q
+                    ctrlCount = kCtrl;
+                }
+                --ctrlCount;
 
-                float y = svfA.process(s, g, k, filterType);
+                float y = svfA.process(s, fltG, fltK, filterType);
                 if (lp24)
-                    y = svfB.process(y, g, k, 0);   // second lowpass stage -> 24 dB
+                    y = svfB.process(y, fltG, fltK, 0);   // second lowpass stage -> 24 dB
                 s = y;
             }
 
@@ -279,13 +459,14 @@ namespace p64
             const float u2 = 0.5f + 0.5f * lv1;
             const float tremGain = (1.0f - t1 * (1.0f - u1)) * (1.0f - t2 * (1.0f - u2));
 
-            const float sample = s * tremGain * ampEnv.getNextSample();
-            *outL++ += sample;
-            *outR++ += sample;
+            const float sample = s * tremGain * mv * ampEnv.getNextSample();
+            panGainL += stepL;
+            panGainR += stepR;
+            *outL++ += sample * panGainL;
+            *outR++ += sample * panGainR;
 
             if (!ampEnv.isActive())
             {
-                while (--numSamples >= 0) { *outL++ += 0.0f; *outR++ += 0.0f; }
                 running = false;
                 for (auto& o : ops)
                     o.out = 0.0f;

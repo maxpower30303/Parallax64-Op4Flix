@@ -19,6 +19,7 @@ Parallax64Op4FlixAudioProcessor::~Parallax64Op4FlixAudioProcessor()
 void Parallax64Op4FlixAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     currentSampleRate = sampleRate;
+    fxIdleSamples = 0;
     engine.prepare(sampleRate, samplesPerBlock);
     fx.prepare(sampleRate, samplesPerBlock, apvts);
     updateLatency();
@@ -80,14 +81,39 @@ void Parallax64Op4FlixAudioProcessor::processBlock(juce::AudioBuffer<float>& buf
     }
 
     engine.render(buffer, midi, bpm, playing, ppq);
-    fx.process(buffer, bpm);
 
-    float peak = 0.0f;
-    for (int ch = 0; ch < juce::jmin(2, buffer.getNumChannels()); ++ch)
+    auto peakOf = [&buffer]()
+        {
+            float pk = 0.0f;
+            for (int ch = 0; ch < juce::jmin(2, buffer.getNumChannels()); ++ch)
+            {
+                const auto* x = buffer.getReadPointer(ch);
+                for (int i = 0; i < buffer.getNumSamples(); ++i)
+                    pk = juce::jmax(pk, std::abs(x[i]));
+            }
+            return pk;
+        };
+
+    // IDLE SKIP: once the synth has been silent AND the effect output has been
+    // silent for longer than the longest possible delay line, every tail is
+    // gone - stop running reverb/delay/chorus/oversamplers on digital silence.
+    constexpr float kSilence = 1.0e-6f;
+    constexpr int kIdleLimit = (1 << 19) + 8192;   // delay line length + margin
+    const bool inSilent = peakOf() < kSilence;
+
+    float peak;
+    if (inSilent && fxIdleSamples >= kIdleLimit)
     {
-        const auto* x = buffer.getReadPointer(ch);
-        for (int i = 0; i < buffer.getNumSamples(); ++i)
-            peak = juce::jmax(peak, std::abs(x[i]));
+        buffer.clear();
+        peak = 0.0f;
+    }
+    else
+    {
+        fx.process(buffer, bpm);
+        peak = peakOf();
+        fxIdleSamples = (inSilent && peak < kSilence)
+            ? juce::jmin(fxIdleSamples + buffer.getNumSamples(), kIdleLimit)
+            : 0;
     }
     uiPeak.store(juce::jmin(peak, 2.0f), std::memory_order_relaxed);
 

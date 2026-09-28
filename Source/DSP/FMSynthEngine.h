@@ -10,6 +10,7 @@ namespace p64
         struct OpParams
         {
             std::atomic<float>* mode = nullptr;
+            std::atomic<float>* wave = nullptr;
             std::atomic<float>* ratio = nullptr;
             std::atomic<float>* fixed = nullptr;
             std::atomic<float>* level = nullptr;
@@ -59,8 +60,19 @@ namespace p64
             std::atomic<float>* steps[8]{};
         };
 
+        struct ModSlotParams
+        {
+            std::atomic<float>* src = nullptr;
+            std::atomic<float>* dst = nullptr;
+            std::atomic<float>* amt = nullptr;
+        };
+
         struct Shared
         {
+            ModSlotParams modSlot[4];
+            std::atomic<float> modWheel{ 0.0f };     // CC1, 0..1
+            std::atomic<float> aftertouch{ 0.0f };   // channel pressure, 0..1
+
             OpParams op[4];
             EnvParams amp;
             FilterParams filter;
@@ -68,6 +80,11 @@ namespace p64
             ArpParams arp;
             std::atomic<float>* matrix[16]{};   // index = src*4 + dst
             std::atomic<float>* masterGain = nullptr;
+            std::atomic<float>* mono = nullptr;
+            std::atomic<float>* glide = nullptr;   // portamento time in seconds
+            std::atomic<float> lastFreq{ 0.0f };   // frequency of the previously started note
+            std::atomic<float>* width = nullptr;   // per-voice stereo spread
+            std::atomic<unsigned> panCounter{ 0 };  // golden-ratio pan sequence, one step per fresh note
 
             std::atomic<float> opOut[4]{};
             std::atomic<int>   activeVoices{ 0 };
@@ -85,7 +102,7 @@ namespace p64
         {
             for (int i = 0; i < kNumVoices; ++i)
             {
-                auto* v = new FMVoice(*this);
+                auto* v = new FMVoice(*this, i);
                 voicePtrs[(size_t)i] = v;
                 synth.addVoice(v);
             }
@@ -129,6 +146,13 @@ namespace p64
         int arpVel = 100;
         bool lastArpOn = false;   // edge detection: release ringing notes on OFF
         juce::Random arpRng{ 0x0A11CE };
+
+        // scratch containers, reserved in prepare() so the audio thread never allocates
+        juce::MidiBuffer playMidi;
+        std::vector<int> arpPitches, arpSeq;
+
+        // MONO: notes currently held (last note = sounding one, last-note priority)
+        std::vector<int> monoStack;
 
         // legato tracking for the GLOBAL LFO envelopes: retrigger only on the
         // 0->1 transition, release only when the last key goes up. Per-note

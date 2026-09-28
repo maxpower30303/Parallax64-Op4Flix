@@ -7,11 +7,13 @@ ModPanel::ModPanel (juce::AudioProcessorValueTreeState& s,
     : Panel ("MOD  -  FILTER PER VOICE  -  LFO 1/2 GLOBAL WITH SYNC + ENVELOPE"),
       apvts (s),
       filterBox ("FILTER  -  FM SUM -> FILTER -> AMP"),
+      slotBox ("PERFORMANCE MOD  -  VELOCITY / MODWHEEL / AFTERTOUCH / KEY"),
       lfoBox1 ("LFO 1  -  ENV SCALES DEPTH  -  RETRIG ON NOTE"),
       lfoBox2 ("LFO 2  -  ENV SCALES DEPTH  -  RETRIG ON NOTE"),
       lfoLed { { lfoUi0 }, { lfoUi1 } }
 {
     addAndMakeVisible (filterBox);
+    addAndMakeVisible (slotBox);
     addAndMakeVisible (lfoBox1);
     addAndMakeVisible (lfoBox2);
 
@@ -43,6 +45,30 @@ ModPanel::ModPanel (juce::AudioProcessorValueTreeState& s,
     fD = mkFader (filterBox, "decay",   "D");
     fS = mkFader (filterBox, "sustain", "S");
     fR = mkFader (filterBox, "release", "R");
+
+    // ---- performance mod slots ----------------------------------------------
+    for (int i = 0; i < 4; ++i)
+    {
+        for (auto* t : { "OFF", "VELOCITY", "MODWHEEL", "AFTERTOUCH", "KEY" })
+            slotSrc[i].addItem (t, slotSrc[i].getNumItems() + 1);
+        for (auto* t : { "CUTOFF", "OP1 LEVEL", "OP2 LEVEL", "OP3 LEVEL", "OP4 LEVEL", "PITCH", "VOLUME" })
+            slotDst[i].addItem (t, slotDst[i].getNumItems() + 1);
+
+        slotAmt[i].setSliderStyle (juce::Slider::LinearHorizontal);
+        slotAmt[i].setTextBoxStyle (juce::Slider::TextBoxRight, false, 56, 20);
+        slotAmt[i].setDoubleClickReturnValue (true, 0.0);
+
+        slotBox.addAndMakeVisible (slotSrc[i]);
+        slotBox.addAndMakeVisible (slotDst[i]);
+        slotBox.addAndMakeVisible (slotAmt[i]);
+
+        slotSrcAttach[i] = std::make_unique<juce::ComboBoxParameterAttachment> (
+            *apvts.getParameter (pid::modSlot (i, "src")), slotSrc[i], nullptr);
+        slotDstAttach[i] = std::make_unique<juce::ComboBoxParameterAttachment> (
+            *apvts.getParameter (pid::modSlot (i, "dst")), slotDst[i], nullptr);
+        slotAmtAttach[i] = std::make_unique<juce::SliderParameterAttachment> (
+            *apvts.getParameter (pid::modSlot (i, "amt")), slotAmt[i], nullptr);
+    }
 
     // ---- lfos ---------------------------------------------------------------
     for (int l = 0; l < 2; ++l)
@@ -88,8 +114,25 @@ void ModPanel::resized()
 {
     auto area = getLocalBounds().reduced (8).withTrimmedTop (22);
 
-    auto filterArea = area.removeFromLeft (620);
+    auto leftCol = area.removeFromLeft (620);
+    auto filterArea = leftCol.removeFromTop (330);
+    leftCol.removeFromTop (12);
     filterBox.setBounds (filterArea);
+
+    slotBox.setBounds (leftCol);
+    {
+        auto sb = slotBox.getLocalBounds().reduced (10).withTrimmedTop (24);
+        const int rowH = sb.getHeight() / 4;
+        for (int i = 0; i < 4; ++i)
+        {
+            auto row = sb.removeFromTop (rowH).withSizeKeepingCentre (sb.getWidth(), 28);
+            slotSrc[i].setBounds (row.removeFromLeft (130));
+            row.removeFromLeft (8);
+            slotDst[i].setBounds (row.removeFromLeft (130));
+            row.removeFromLeft (8);
+            slotAmt[i].setBounds (row);
+        }
+    }
 
     auto fb = filterBox.getLocalBounds().reduced (10).withTrimmedTop (24);
     fType.setBounds (fb.removeFromTop (26).removeFromLeft (110));

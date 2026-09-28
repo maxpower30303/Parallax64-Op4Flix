@@ -66,5 +66,7 @@ private:
     double currentSampleRate = 48000.0;
     double cpuSmoothed = 0.0;
 
+    int fxIdleSamples = 0;   // consecutive silent samples in and out of the FX chain
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Parallax64Op4FlixAudioProcessor)
 };
