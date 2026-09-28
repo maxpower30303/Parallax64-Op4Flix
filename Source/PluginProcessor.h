@@ -7,7 +7,8 @@
 #include "Parameters/parameterLayout.h"
 
 class Parallax64Op4FlixAudioProcessor : public juce::AudioProcessor,
-    private juce::AudioProcessorValueTreeState::Listener
+    private juce::AudioProcessorValueTreeState::Listener,
+    private juce::AsyncUpdater
 {
 public:
     Parallax64Op4FlixAudioProcessor();
@@ -53,6 +54,7 @@ public:
 private:
     void parameterChanged(const juce::String& parameterID, float newValue) override;
     void updateLatency();
+    void handleAsyncUpdate() override { updateLatency(); }
     void writeMapToState();                  // message thread only
     void readMapFromState();                 // message thread only
 
@@ -60,6 +62,9 @@ private:
 
     // copy-on-write CC -> parameter map; audio thread loads a shared snapshot
     std::atomic<std::shared_ptr<const std::map<int, juce::String>>> midiMap;
+    // resolved parameter pointers for the audio thread (no string lookups per CC)
+    std::atomic<std::shared_ptr<const std::map<int, juce::RangedAudioParameter*>>> midiParams;
+    void rebuildParamMap();                  // message thread only
     std::atomic<int> learnCC{ -1 };         // CC captured on the audio thread
 
     // cpu measurement

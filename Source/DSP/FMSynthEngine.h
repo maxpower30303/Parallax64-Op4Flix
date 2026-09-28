@@ -82,6 +82,7 @@ namespace p64
             std::atomic<float>* masterGain = nullptr;
             std::atomic<float>* mono = nullptr;
             std::atomic<float>* bend = nullptr;    // pitch bend range choice index
+            std::atomic<float>* legato = nullptr;  // glide only between overlapping notes
             std::atomic<float>* glide = nullptr;   // portamento time in seconds
             std::atomic<float> lastFreq{ 0.0f };   // frequency of the previously started note
             std::atomic<float>* width = nullptr;   // per-voice stereo spread
@@ -108,6 +109,13 @@ namespace p64
                 synth.addVoice(v);
             }
             synth.addSound(new AllSound());
+        }
+
+        // true when this note was played while another one was still held
+        // (also true for every arpeggiator step); valid during the current block
+        bool isLegatoNote(int note) const
+        {
+            return std::find(legatoNotes.begin(), legatoNotes.end(), note) != legatoNotes.end();
         }
 
         void attachParameters(juce::AudioProcessorValueTreeState& state);
@@ -151,6 +159,9 @@ namespace p64
         // scratch containers, reserved in prepare() so the audio thread never allocates
         juce::MidiBuffer playMidi;
         std::vector<int> arpPitches, arpSeq;
+
+        std::vector<int> legatoNotes;   // notes of this block that overlapped a held key
+        std::vector<int> legatoHeld;    // keys currently held (persists across blocks)
 
         // MONO: notes currently held (last note = sounding one, last-note priority)
         std::vector<int> monoStack;

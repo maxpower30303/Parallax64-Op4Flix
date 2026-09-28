@@ -69,6 +69,7 @@ namespace p64
             shared.modSlot[i].amt = state.getRawParameterValue(pid::modSlot(i, "amt"));
         }
         shared.bend = state.getRawParameterValue(pid::amp("bend"));
+        shared.legato = state.getRawParameterValue(pid::amp("legato"));
         shared.glide = state.getRawParameterValue(pid::amp("glide"));
         shared.width = state.getRawParameterValue("master.width");
         shared.mono = state.getRawParameterValue(pid::amp("mono"));
@@ -105,6 +106,10 @@ namespace p64
         arpSeq.reserve(128 * 4);
         monoStack.clear();
         monoStack.reserve(128);
+        legatoNotes.clear();
+        legatoNotes.reserve(128);
+        legatoHeld.clear();
+        legatoHeld.reserve(128);
         playMidi.clear();
         playMidi.ensureSize(8192);
         arpAbsSample = 0;
@@ -133,9 +138,24 @@ namespace p64
         // the envelope mid-flight (that was the modulation-jump / mini-blip).
         //==========================================================================
         const int prevKeys = heldKeyCount;
+        legatoNotes.clear();
         for (const auto md : midi)
         {
             const auto& msg = md.getMessage();
+
+            if (msg.isNoteOn())
+            {
+                if (!legatoHeld.empty())
+                    legatoNotes.push_back(msg.getNoteNumber());
+                if (std::find(legatoHeld.begin(), legatoHeld.end(), msg.getNoteNumber()) == legatoHeld.end())
+                    legatoHeld.push_back(msg.getNoteNumber());
+            }
+            else if (msg.isNoteOff())
+            {
+                legatoHeld.erase(std::remove(legatoHeld.begin(), legatoHeld.end(), msg.getNoteNumber()),
+                    legatoHeld.end());
+            }
+
             if (msg.isController() && msg.getControllerNumber() == 1)
                 shared.modWheel.store((float)msg.getControllerValue() / 127.0f, std::memory_order_relaxed);
             else if (msg.isChannelPressure())
@@ -397,6 +417,7 @@ namespace p64
                 }
 
                 const int note = seq[(size_t)ni];
+                legatoNotes.push_back(note);   // arp steps glide into each other
                 playMidi.addEvent(juce::MidiMessage::noteOn(1, note, (juce::uint8)arpVel), i);
                 pendingOffs.push_back({ arpAbsSample + (juce::uint64)i
                                              + (juce::uint64)juce::jmax(16.0, stepSamples * gateFrac),

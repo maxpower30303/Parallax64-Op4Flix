@@ -39,7 +39,9 @@ namespace p64
             const float last = engine.shared.lastFreq.load(std::memory_order_relaxed);
             const float from = steal ? oldActual : last;
             glideS.reset(sr, (double)juce::jmax(gt, 0.0f));
-            if (gt > 0.001f && from > 1.0f)
+            const bool legatoOnly = engine.shared.legato != nullptr
+                && engine.shared.legato->load(std::memory_order_relaxed) > 0.5f;
+            if (gt > 0.001f && from > 1.0f && (!legatoOnly || engine.isLegatoNote(midiNote)))
             {
                 glideS.setCurrentAndTargetValue(std::log2(from / baseFreq));
                 glideS.setTargetValue(0.0f);

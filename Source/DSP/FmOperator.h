@@ -27,7 +27,11 @@ namespace p64
             env.reset();
         }
 
-        void setWave(int w) { tab = &WaveBank::instance().get(w); }
+        void setWave(int w)
+        {
+            for (int l = 0; l < WaveBank::numLevels; ++l)
+                tabs[l] = &WaveBank::instance().get(w, l);
+        }
 
         void setEnvelope(const Adsr::Parameters& p) { env.setParameters(p); }
 
@@ -47,7 +51,7 @@ namespace p64
         {
             phase += inc;
             phase -= std::floor(phase);
-            out = softClip(tab->get(phase + modIn) * env.getNextSample() * levelVel);
+            out = softClip(pickTable(inc)->get(phase + modIn) * env.getNextSample() * levelVel);
             return out;
         }
 
@@ -56,6 +60,13 @@ namespace p64
     private:
         float phase = 0.0f;
         Adsr env;
-        const SinTable* tab = &WaveBank::instance().get(0);
+        // band-limited table variant by phase increment (fewer harmonics for high notes)
+        inline const SinTable* pickTable(float inc) const noexcept
+        {
+            return tabs[inc > 0.0833f ? 3 : inc > 0.0417f ? 2 : inc > 0.0208f ? 1 : 0];
+        }
+
+        const SinTable* tabs[WaveBank::numLevels] = { &WaveBank::instance().get(0), &WaveBank::instance().get(0),
+                                                      &WaveBank::instance().get(0), &WaveBank::instance().get(0) };
     };
 }

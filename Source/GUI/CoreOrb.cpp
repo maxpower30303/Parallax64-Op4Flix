@@ -8,6 +8,12 @@ namespace p64
         juce::Random rng(42610);
         for (auto& r : raySeed)  r = rng.nextFloat();
         for (auto& p : promSeed) p = rng.nextFloat();
+        for (int i = 0; i < 4; ++i)
+        {
+            levelP[i] = apvts.getParameter(pid::op(i, "level"));
+            for (int j = 0; j < 4; ++j)
+                matrixP[i][j] = apvts.getParameter(pid::matrix(i, j));
+        }
         buildTexture();
         restoreOrLoad();
         setOpaque(false);
@@ -24,6 +30,24 @@ namespace p64
             p->setValueNotifyingHost(p->convertTo0to1(plainValue));
             p->endChangeGesture();
         }
+    }
+
+    void CoreOrb::setParam(juce::RangedAudioParameter* p, float plainValue)
+    {
+        if (p == nullptr)
+            return;
+        const float norm = p->convertTo0to1(plainValue);
+        if (std::abs(norm - p->getValue()) < 1.0e-5f)
+            return;   // nothing to say to the host / other widgets
+        p->beginChangeGesture();
+        p->setValueNotifyingHost(norm);
+        p->endChangeGesture();
+    }
+
+    float CoreOrb::matrixDepth(int src, int dst) const
+    {
+        auto* a = matrixP[src][dst];
+        return a != nullptr ? std::abs(a->convertFrom0to1(a->getValue())) : 0.0f;
     }
 
     //==============================================================================
@@ -132,8 +156,8 @@ namespace p64
                     const float d = planetCentre(i).getDistanceFrom(planetCentre(j));
                     depth = juce::jlimit(0.0f, 1.0f, 1.6f - d / juce::jmax(40.0f, oR));
                 }
-                setParam(pid::matrix(i, j), depth);
-                setParam(pid::matrix(j, i), depth);
+                setParam(matrixP[i][j], depth);
+                setParam(matrixP[j][i], depth);
             }
     }
 
@@ -144,7 +168,7 @@ namespace p64
             const float level = planets[(size_t)i].enabled
                 ? juce::jlimit(0.0f, 1.0f, (float)planets[(size_t)i].rNorm)
                 : 0.0f;
-            setParam(pid::op(i, "level"), level);
+            setParam(levelP[i], level);
         }
 
         writeMatrixFromPlanets();
@@ -178,10 +202,7 @@ namespace p64
             for (int j = i + 1; j < 4; ++j)
             {
                 float depth = 0.0f;
-                if (auto* a = apvts.getParameter(pid::matrix(i, j)))
-                    depth = std::max(depth, std::abs(a->convertFrom0to1(a->getValue())));
-                if (auto* b = apvts.getParameter(pid::matrix(j, i)))
-                    depth = std::max(depth, std::abs(b->convertFrom0to1(b->getValue())));
+                depth = std::max(matrixDepth(i, j), matrixDepth(j, i));
                 target[i][j] = (1.6f - juce::jlimit(0.0f, 1.0f, depth)) * outerR();
             }
 
@@ -399,7 +420,8 @@ namespace p64
             const float wob = 0.5f + 0.5f * (float)std::sin(time * 1.7 + raySeed[(size_t)i] * 17.0f);
             const float len = base * (1.1f + 0.5f * raySeed[(size_t)i])
                 * (0.35f + 0.65f * wob) * (0.7f + 0.6f * e);
-            juce::Path ray;
+            auto& ray = rayPath;
+            ray.clear();
             ray.startNewSubPath(centre);
             ray.lineTo(centre.x + std::cos(ang - 0.02f) * len, centre.y + std::sin(ang - 0.02f) * len);
             ray.lineTo(centre.x + std::cos(ang + 0.02f) * len, centre.y + std::sin(ang + 0.02f) * len);
@@ -436,11 +458,10 @@ namespace p64
         }
     }
 
-    void CoreOrb::paint(juce::Graphics& g)
+    void CoreOrb::rebuildBackground()
     {
-        if (getWidth() < 60 || getHeight() < 60)
-            return;
-
+        background = juce::Image(juce::Image::ARGB, juce::jmax(1, getWidth()), juce::jmax(1, getHeight()), true);
+        juce::Graphics g(background);
         const auto centre = getLocalBounds().getCentre().toFloat();
 
         juce::Random rng(2024);
@@ -458,20 +479,32 @@ namespace p64
             g.setColour(Theme::c(Theme::grid).withAlpha(0.35f));
             g.drawEllipse(centre.x - rr, centre.y - rr, rr * 2.0f, rr * 2.0f, 1.0f);
         }
+    }
+
+    void CoreOrb::paint(juce::Graphics& g)
+    {
+        if (getWidth() < 60 || getHeight() < 60)
+            return;
+
+        // static backdrop (stars + orbit rings) comes from a cached image
+        if (!background.isValid() || background.getWidth() != getWidth() || background.getHeight() != getHeight())
+            rebuildBackground();
+        g.drawImageAt(background, 0, 0);
+
+        juce::Point<float> pos[4];
+        for (int i = 0; i < 4; ++i)
+            pos[i] = planetCentre(i);
 
         for (int i = 0; i < 4; ++i)
             for (int j = i + 1; j < 4; ++j)
             {
                 if (!planets[(size_t)i].enabled || !planets[(size_t)j].enabled)
                     continue;
-                float depth = 0.0f;
-                if (auto* a = apvts.getParameter(pid::matrix(i, j)))
-                    depth = std::max(depth, std::abs(a->convertFrom0to1(a->getValue())));
+                const float depth = matrixDepth(i, j);
                 if (depth < 0.02f)
                     continue;
                 g.setColour(Theme::c(Theme::accent).withAlpha(0.10f + 0.30f * depth));
-                g.drawLine(planetCentre(i).x, planetCentre(i).y,
-                    planetCentre(j).x, planetCentre(j).y, 1.0f + 3.0f * depth);
+                g.drawLine(pos[i].x, pos[i].y, pos[j].x, pos[j].y, 1.0f + 3.0f * depth);
             }
 
         drawSun(g);
@@ -539,6 +572,7 @@ namespace p64
 
     void CoreOrb::resized()
     {
+        background = {};   // rebuilt lazily on the next paint
         if (needsFit)
         {
             needsFit = false;

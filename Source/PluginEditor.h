@@ -69,6 +69,10 @@ namespace p64
             // POLY / MONO voice mode switch (left of the amp envelope)
             for (auto* b : { &polyBtn, &monoBtn })
                 addAndMakeVisible(*b);
+            addAndMakeVisible(legBtn);
+            legBtn.setClickingTogglesState(true);
+            legAttach = std::make_unique<juce::ButtonParameterAttachment>(
+                *s.getParameter(pid::amp("legato")), legBtn, nullptr);
             addAndMakeVisible(glide);
             glide.slider.setTextValueSuffix(" s");
             glide.slider.setPopupDisplayEnabled(true, true, nullptr);
@@ -127,12 +131,14 @@ namespace p64
 
             {
                 auto col = juce::Rectangle<int>(xStart, area.getY(), modeW, area.getHeight());
-                const int bh = 24;
+                const int bh = 22;
                 col.removeFromTop(4);
                 polyBtn.setBounds(col.removeFromTop(bh));
                 col.removeFromTop(4);
                 monoBtn.setBounds(col.removeFromTop(bh));
                 col.removeFromTop(4);
+                legBtn.setBounds(col.removeFromTop(bh));
+                col.removeFromTop(2);
                 glide.setBounds(col);
             }
             const int h = area.getHeight();
@@ -172,7 +178,8 @@ namespace p64
 
         Panel envBox, arpBox, meterBox;
 
-        juce::TextButton polyBtn{ "POLY" }, monoBtn{ "MONO" };
+        juce::TextButton polyBtn{ "POLY" }, monoBtn{ "MONO" }, legBtn{ "LEG" };
+        std::unique_ptr<juce::ButtonParameterAttachment> legAttach;
         std::unique_ptr<juce::ParameterAttachment> monoAttach;
 
         Rotary gain, width;
@@ -224,6 +231,7 @@ namespace p64
         juce::ToggleButton voicesLed, limiterLed;
         juce::ComboBox presetBox;
         std::vector<std::pair<juce::String, juce::File>> userPresets;
+        std::array<std::atomic<float>*, 20> actParams{};   // 16 matrix depths + 4 op levels
         float limiterHold = 0.0f;
         int lastNoteFlash = 0;
 

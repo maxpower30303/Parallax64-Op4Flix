@@ -189,6 +189,12 @@ namespace p64
         setResizeLimits((int)(designW * 0.75f), (int)(designH * 0.75f),
             (int)(designW * 1.5f), (int)(designH * 1.5f));
         setSize(designW, designH);
+        // raw parameter pointers for the 30 Hz activity read (no string building per tick)
+        for (int i = 0; i < 16; ++i)
+            actParams[(size_t)i] = apvts.getRawParameterValue(pid::matrix(i / 4, i % 4));
+        for (int o = 0; o < 4; ++o)
+            actParams[(size_t)(16 + o)] = apvts.getRawParameterValue(pid::op(o, "level"));
+
         startTimerHz(30);
         setPage(Page::Engine);
     }
@@ -316,10 +322,9 @@ namespace p64
 
         float act = 0.0f;
         for (int i = 0; i < 16; ++i)
-            act += std::abs(apvts.getRawParameterValue(pid::matrix(i / 4, i % 4))
-                ->load(std::memory_order_relaxed));
+            act += std::abs(actParams[(size_t)i]->load(std::memory_order_relaxed));
         for (int o = 0; o < 4; ++o)
-            act += apvts.getRawParameterValue(pid::op(o, "level"))->load(std::memory_order_relaxed);
+            act += actParams[(size_t)(16 + o)]->load(std::memory_order_relaxed);
         act = juce::jlimit(0.0f, 1.0f, act * 0.06f);
 
         core.frame(peak, act, delta);

@@ -91,23 +91,29 @@ namespace p64
         const float toneCoef = 1.0f - (float)std::exp(
             -juce::MathConstants<double>::twoPi * (800.0 * std::pow(24.0, (double)toneV)) / sampleRate);
 
-        auto shape = [&](juce::dsp::AudioBlock<float> blk)
+        // the shaper type is resolved once per block (no switch inside the sample loop)
+        auto run = [&](juce::dsp::AudioBlock<float> blk, auto&& curve)
             {
                 for (int ch = 0; ch < (int)blk.getNumChannels() && ch < 2; ++ch)
                 {
                     auto* x = blk.getChannelPointer(ch);
                     for (int i = 0; i < (int)blk.getNumSamples(); ++i)
                     {
-                        float s = x[i] * g;
-                        switch (typeI)
-                        {
-                        case 1:  s = std::sin(s * 1.7f); break;                       // wavefolder
-                        case 2:  s = softClip(s) * (s < 0.0f ? 0.72f : 1.0f); break;  // asymmetric diode
-                        default: s = softClip(s); break;                              // tanh
-                        }
+                        const float s = curve(x[i] * g);
                         lp[ch] += toneCoef * (s - lp[ch]);
                         x[i] = dc[ch].process(lp[ch]);   // DC blocker behind the shaper
                     }
+                }
+            };
+
+        auto shape = [&](juce::dsp::AudioBlock<float> blk)
+            {
+                const auto& sinTab = SinTable::instance();
+                switch (typeI)
+                {
+                case 1:  run(blk, [&](float s) { return sinTab.get(s * (1.7f / juce::MathConstants<float>::twoPi)); }); break; // wavefolder
+                case 2:  run(blk, [](float s) { return softClip(s) * (s < 0.0f ? 0.72f : 1.0f); }); break;                  // asymmetric diode
+                default: run(blk, [](float s) { return softClip(s); }); break;                                              // tanh
                 }
             };
 
@@ -190,23 +196,26 @@ namespace p64
         {
             auto* x = buffer.getWritePointer(ch);
             float fbv = fbState[ch];
+            const float da = (a1 - a0) / (float)juce::jmax(1, n);
+            float a = a0;
             for (int i = 0; i < n; ++i)
             {
-                const float t = (float)i / (float)n;
-                const float a = a0 + (a1 - a0) * t;
-                for (auto& row : stages)
-                    row[ch].a = a;
+                a += da;
 
                 const float in = x[i];
                 float y = in + fbv * fbV;
                 for (auto& row : stages)
-                    y = row[ch].process(y);
+                    y = row[ch].processWith(y, a);
                 fbv = softClip(y * 1.2f);
 
                 x[i] = in * (1.0f - mixV) + y * mixV;
             }
             fbState[ch] = fbv;
         }
+
+        for (auto& row : stages)
+            for (auto& s : row)
+                s.a = a1;   // keep the members in step with the end of the sweep
     }
 
     //==============================================================================
@@ -232,12 +241,28 @@ namespace p64
             if (std::abs(vals[i] - last[i]) > 0.001f) { changed = true; last[i] = vals[i]; }
 
         if (changed)
-            for (int ch = 0; ch < 2; ++ch)
+        {
+            // identical for both channels: compute once, copy the coefficients
+            filt[0][0].makeLowShelf(sampleRate, 120.0, vals[0]);
+            filt[0][1].makePeak(sampleRate, vals[2], 0.9, vals[1]);
+            filt[0][2].makeHighShelf(sampleRate, 6000.0, vals[3]);
+            for (int k = 0; k < 3; ++k)
             {
-                filt[ch][0].makeLowShelf(sampleRate, 120.0, vals[0]);
-                filt[ch][1].makePeak(sampleRate, vals[2], 0.9, vals[1]);
-                filt[ch][2].makeHighShelf(sampleRate, 6000.0, vals[3]);
+                auto& s = filt[0][k];
+                auto& d = filt[1][k];
+                d.b0 = s.b0; d.b1 = s.b1; d.b2 = s.b2; d.a1 = s.a1; d.a2 = s.a2;
             }
+        }
+
+        // completely flat: the filters are transparent, skip them (and clear their
+        // state so nothing stale comes back when the EQ is used again)
+        const bool flat = std::abs(vals[0]) < 0.01f && std::abs(vals[1]) < 0.01f && std::abs(vals[3]) < 0.01f;
+        if (flat)
+        {
+            for (auto& f : filt)
+                for (auto& b : f) b.reset();
+            return;
+        }
 
         for (int ch = 0; ch < 2 && ch < buffer.getNumChannels(); ++ch)
         {
@@ -283,14 +308,19 @@ namespace p64
     //==============================================================================
     void ReverbFx::process(juce::AudioBuffer<float>& buffer)
     {
-        juce::dsp::Reverb::Parameters rp;
-        rp.roomSize = size->load();
-        rp.damping = damp->load();
-        rp.width = width->load();
-        rp.dryLevel = 1.0f;
-        rp.wetLevel = mix->load();
-        rp.freezeMode = 0.0f;
-        reverb.setParameters(rp);
+        const float cur[4] = { size->load(), damp->load(), width->load(), mix->load() };
+        if (std::memcmp(cur, last, sizeof(cur)) != 0)
+        {
+            juce::dsp::Reverb::Parameters rp;
+            rp.roomSize = cur[0];
+            rp.damping = cur[1];
+            rp.width = cur[2];
+            rp.dryLevel = 1.0f;
+            rp.wetLevel = cur[3];
+            rp.freezeMode = 0.0f;
+            reverb.setParameters(rp);
+            std::memcpy(last, cur, sizeof(cur));
+        }
 
         // ProcessContextReplacing needs a named (lvalue) block
         juce::dsp::AudioBlock<float> block(buffer);
@@ -337,32 +367,35 @@ namespace p64
         const float b = biasV;
         const float bZero = b > 0.0f ? 1.0f - std::exp(-b) : -1.0f + std::exp(b);
 
-        auto shape = [&](juce::dsp::AudioBlock<float> blk)
+        auto run = [&](juce::dsp::AudioBlock<float> blk, auto&& curve)
             {
                 for (int ch = 0; ch < (int)blk.getNumChannels() && ch < 2; ++ch)
                 {
                     auto* x = blk.getChannelPointer(ch);
                     for (int i = 0; i < (int)blk.getNumSamples(); ++i)
-                    {
-                        const float s = x[i] * d;
-                        float y;
-                        if (typeI == 0)
-                        {
-                            // TRIODE: asymmetric curve (mainly 2nd harmonics = warm).
-                            // Bias shifts the operating point; subtracting the curve
-                            // value AT the bias re-centres small-signal output.
-                            const float u = s + b;
-                            y = u > 0.0f ? 1.0f - std::exp(-u) : -1.0f + std::exp(u);
-                            y -= bZero;
-                        }
-                        else
-                        {
-                            // PENTODE: symmetric tanh (odd harmonics = punch)
-                            y = std::tanh(s) * pNorm;
-                        }
                         // DC blocker: bias + asymmetry create a DC component
-                        x[i] = dc[ch].process(y);
-                    }
+                        x[i] = dc[ch].process(curve(x[i] * d));
+                }
+            };
+
+        auto shape = [&](juce::dsp::AudioBlock<float> blk)
+            {
+                if (typeI == 0)
+                {
+                    // TRIODE: asymmetric curve (mainly 2nd harmonics = warm).
+                    // Bias shifts the operating point; subtracting the curve
+                    // value AT the bias re-centres small-signal output.
+                    run(blk, [&](float s)
+                        {
+                            const float u = s + b;
+                            const float y = u > 0.0f ? 1.0f - fastExpNeg(u) : -1.0f + fastExpNeg(-u);
+                            return y - bZero;
+                        });
+                }
+                else
+                {
+                    // PENTODE: symmetric tanh (odd harmonics = punch)
+                    run(blk, [&](float s) { return fastTanh(s) * pNorm; });
                 }
             };
 

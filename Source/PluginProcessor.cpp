@@ -7,12 +7,14 @@ Parallax64Op4FlixAudioProcessor::Parallax64Op4FlixAudioProcessor()
     apvts(*this, nullptr, "P64Op4Flix", p64::createParameterLayout())
 {
     midiMap.store(std::make_shared<const std::map<int, juce::String>>());
+    midiParams.store(std::make_shared<const std::map<int, juce::RangedAudioParameter*>>());
     engine.attachParameters(apvts);
     apvts.addParameterListener(p64::pid::fx("dist", "os"), this);
 }
 
 Parallax64Op4FlixAudioProcessor::~Parallax64Op4FlixAudioProcessor()
 {
+    cancelPendingUpdate();
     apvts.removeParameterListener(p64::pid::fx("dist", "os"), this);
 }
 
@@ -54,7 +56,7 @@ void Parallax64Op4FlixAudioProcessor::processBlock(juce::AudioBuffer<float>& buf
         }
 
     const bool learning = learnActive.load(std::memory_order_relaxed);
-    const auto map = midiMap.load(std::memory_order_relaxed);
+    std::shared_ptr<const std::map<int, juce::RangedAudioParameter*>> map;   // loaded on the first CC only
 
     // MIDI learn capture + CC -> parameter mapping
     for (const auto md : midi)
@@ -74,10 +76,12 @@ void Parallax64Op4FlixAudioProcessor::processBlock(juce::AudioBuffer<float>& buf
             continue;
         }
 
+        if (map == nullptr)
+            map = midiParams.load(std::memory_order_relaxed);
+
         auto it = map->find(cc);
-        if (it != map->end())
-            if (auto* p = apvts.getParameter(it->second))
-                p->setValueNotifyingHost(msg.getControllerValue() / 127.0f);
+        if (it != map->end() && it->second != nullptr)
+            it->second->setValueNotifyingHost(msg.getControllerValue() / 127.0f);
     }
 
     engine.render(buffer, midi, bpm, playing, ppq);
@@ -160,7 +164,7 @@ void Parallax64Op4FlixAudioProcessor::setStateInformation(const void* data, int 
 void Parallax64Op4FlixAudioProcessor::parameterChanged(const juce::String& parameterID, float)
 {
     if (parameterID == p64::pid::fx("dist", "os"))
-        updateLatency();
+        triggerAsyncUpdate();   // may be called from the audio thread: hop to the message thread
 }
 
 void Parallax64Op4FlixAudioProcessor::updateLatency()
@@ -194,6 +198,7 @@ bool Parallax64Op4FlixAudioProcessor::completeLearnIfPending()
     auto next = std::make_shared<std::map<int, juce::String>>(*midiMap.load());
     (*next)[cc] = learnParam;
     midiMap.store(std::const_pointer_cast<const std::map<int, juce::String>>(next));
+    rebuildParamMap();
     writeMapToState();
 
     learnActive.store(false, std::memory_order_relaxed);
@@ -212,8 +217,17 @@ void Parallax64Op4FlixAudioProcessor::unlearnParam(const juce::String& paramId)
     if (erased)
     {
         midiMap.store(std::const_pointer_cast<const std::map<int, juce::String>> (next));
+        rebuildParamMap();
         writeMapToState();
     }
+}
+
+void Parallax64Op4FlixAudioProcessor::rebuildParamMap()
+{
+    auto next = std::make_shared<std::map<int, juce::RangedAudioParameter*>>();
+    for (auto& [cc, id] : *midiMap.load())
+        (*next)[cc] = apvts.getParameter(id);
+    midiParams.store(std::const_pointer_cast<const std::map<int, juce::RangedAudioParameter*>>(next));
 }
 
 void Parallax64Op4FlixAudioProcessor::writeMapToState()
@@ -245,6 +259,7 @@ void Parallax64Op4FlixAudioProcessor::readMapFromState()
         }
     }
     midiMap.store(std::const_pointer_cast<const std::map<int, juce::String>> (next));
+    rebuildParamMap();
 }
 
 juce::AudioProcessorEditor* Parallax64Op4FlixAudioProcessor::createEditor()

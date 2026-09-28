@@ -39,6 +39,15 @@ namespace p64
             return y;
         }
 
+        // same filter with an explicit coefficient (per-sample sweep without touching members)
+        inline float processWith(float x, float coef) noexcept
+        {
+            const float y = coef * (x - y1) + x1;
+            x1 = x;
+            y1 = y;
+            return y;
+        }
+
         static float coefficientFor(double sr, double fc)
         {
             const double t = std::tan(juce::MathConstants<double>::pi * fc / sr);
@@ -167,8 +176,14 @@ namespace p64
         std::atomic<float>* width = nullptr;
         std::atomic<float>* mix = nullptr;
         juce::dsp::Reverb reverb;
+        float last[4] = { -1.0f, -1.0f, -1.0f, -1.0f };   // last pushed parameters
 
-        void prepare(const juce::dsp::ProcessSpec& spec) { reverb.prepare(spec); reverb.reset(); }
+        void prepare(const juce::dsp::ProcessSpec& spec)
+        {
+            reverb.prepare(spec);
+            reverb.reset();
+            for (auto& v : last) v = -1.0f;   // force a parameter push on the next block
+        }
         void process(juce::AudioBuffer<float>& buffer);
     };
 

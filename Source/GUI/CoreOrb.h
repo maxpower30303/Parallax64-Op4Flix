@@ -43,6 +43,9 @@ namespace p64
         };
 
         void setParam(const juce::String& id, float plainValue);
+        void setParam(juce::RangedAudioParameter* p, float plainValue);   // skips unchanged values
+        float matrixDepth(int src, int dst) const;                        // |plain value|, cached pointer
+        void rebuildBackground();
 
         void handlePlanetMove(int index, juce::Point<float> pos);
         void writeMatrixFromPlanets();          // matrix depths only
@@ -82,6 +85,10 @@ namespace p64
         float act = 0.0f;
         double time = 0.0;
         juce::Image texture;
+        juce::Image background;          // stars + orbit rings, rebuilt on resize
+        juce::Path rayPath;              // reused for every sun ray
+        juce::RangedAudioParameter* matrixP[4][4]{};
+        juce::RangedAudioParameter* levelP[4]{};
         std::array<float, 36> raySeed{};
         std::array<float, 3> promSeed{};
     };

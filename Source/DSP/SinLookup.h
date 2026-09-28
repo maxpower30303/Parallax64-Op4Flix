@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include <cmath>
+#include <cstring>
 
 namespace p64
 {
@@ -12,10 +13,10 @@ namespace p64
         // wave: 0 sine, 1 half-sine, 2 abs-sine, 3 saw, 4 square, 5 triangle.
         // Saw/square/triangle are built additively with a limited harmonic count
         // (Lanczos-smoothed) so they stay usable as FM carriers without heavy aliasing.
-        explicit SinTable(int wave = 0)
+        // maxHarm limits the additive shapes (band-limited variants for high notes).
+        explicit SinTable(int wave = 0, int maxHarm = 24)
         {
             const float twoPi = juce::MathConstants<float>::twoPi;
-            constexpr int maxHarm = 24;
             for (int i = 0; i < size; ++i)
             {
                 const float ph = (float)i / (float)size;
@@ -88,6 +89,7 @@ namespace p64
     {
     public:
         static constexpr int numWaves = 6;
+        static constexpr int numLevels = 4;   // band-limited variants: 24 / 12 / 6 / 3 harmonics
 
         static const WaveBank& instance()
         {
@@ -95,20 +97,58 @@ namespace p64
             return b;
         }
 
-        const SinTable& get(int i) const noexcept
+        // level 0 = fullest spectrum (low notes) .. 3 = fewest harmonics (high notes).
+        // Sine, half-sine and abs-sine have no such variants (same table for all levels).
+        const SinTable& get(int wave, int level = 0) const noexcept
         {
-            return *tables[(size_t)juce::jlimit(0, numWaves - 1, i)];
+            return *tables[(size_t)juce::jlimit(0, numWaves - 1, wave)][(size_t)juce::jlimit(0, numLevels - 1, level)];
         }
 
     private:
         WaveBank()
         {
-            for (int i = 0; i < numWaves; ++i)
-                tables[(size_t)i] = std::make_unique<SinTable>(i);
+            static constexpr int harm[numLevels] = { 24, 12, 6, 3 };
+            for (int w = 0; w < numWaves; ++w)
+            {
+                if (w < 3)
+                {
+                    auto t = std::make_shared<SinTable>(w);
+                    for (auto& slot : tables[(size_t)w]) slot = t;
+                }
+                else
+                {
+                    for (int l = 0; l < numLevels; ++l)
+                        tables[(size_t)w][(size_t)l] = std::make_shared<SinTable>(w, harm[l]);
+                }
+            }
         }
 
-        std::array<std::unique_ptr<SinTable>, numWaves> tables;
+        std::array<std::array<std::shared_ptr<SinTable>, numLevels>, numWaves> tables;
     };
+
+    // Fast tanh: 7th-order rational, |error| < 1.1e-4, clamped to +-1 beyond |x| = 5.
+    inline float fastTanh(float x) noexcept
+    {
+        if (x >= 5.0f)  return  1.0f;
+        if (x <= -5.0f) return -1.0f;
+        const float x2 = x * x;
+        return x * (135135.0f + x2 * (17325.0f + x2 * (378.0f + x2)))
+            / (135135.0f + x2 * (62370.0f + x2 * (3150.0f + 28.0f * x2)));
+    }
+
+    // Fast exp(-t) for t >= 0 (2^x with range reduction, rel. error < 4e-6).
+    inline float fastExpNeg(float t) noexcept
+    {
+        const float v = -juce::jmin(t, 30.0f) * 1.44269504f;
+        const float r = std::floor(v + 0.5f);
+        const float f = v - r;
+        const float p = 1.0f + f * (0.693147181f + f * (0.240226507f + f * (0.0555041087f
+            + f * (0.00961812911f + f * 0.00133335581f))));
+        const int bits = ((int)r + 127) << 23;
+        float scale;
+        std::memcpy(&scale, &bits, sizeof(scale));
+        return p * scale;
+    }
 
     // Cheap tanh-like saturator, maps +-3 to +-1. Used per operator and on the
     // voice sum: this is the safety net that keeps wild matrices from exploding.
