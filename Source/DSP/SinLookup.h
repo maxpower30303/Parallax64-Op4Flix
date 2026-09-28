@@ -150,6 +150,18 @@ namespace p64
         return p * scale;
     }
 
+    // Transparent safety stage: exactly linear up to |x| = 0.7, then a smooth knee that
+    // approaches +-1. Unlike softClip it does not colour normal signal levels.
+    inline float softKnee(float x) noexcept
+    {
+        constexpr float T = 0.7f;
+        const float ax = std::abs(x);
+        if (ax <= T)
+            return x;
+        const float y = T + (1.0f - T) * fastTanh((ax - T) / (1.0f - T));
+        return x < 0.0f ? -y : y;
+    }
+
     // Cheap tanh-like saturator, maps +-3 to +-1. Used per operator and on the
     // voice sum: this is the safety net that keeps wild matrices from exploding.
     inline float softClip(float x) noexcept

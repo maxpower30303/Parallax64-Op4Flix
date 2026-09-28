@@ -41,6 +41,7 @@ public:
     // public so the editor can read UI telemetry
     p64::FMSynthEngine engine;
     std::atomic<float> uiPeak{ 0.0f };
+    std::atomic<float> uiLimiter{ 0.0f };   // master limiter gain reduction in dB
     std::atomic<float> uiCpu{ 0.0f };   // smoothed fraction of block time used
 
     // ---- MIDI learn (message-thread API, audio thread stores pending CC) ----

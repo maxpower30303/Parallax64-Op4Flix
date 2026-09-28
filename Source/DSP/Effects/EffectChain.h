@@ -222,6 +222,9 @@ namespace p64
         void prepare(double sampleRate, int maxBlock, juce::AudioProcessorValueTreeState& state);
         void process(juce::AudioBuffer<float>& buffer, double bpm);
         double tailSeconds() const;
+
+        // gain reduction of the master limiter in dB (0 = not limiting), for the UI LED
+        std::atomic<float> limiterGrDb{ 0.0f };
         int latencySamples() const
         {
             return (int)std::ceil(dist.latencySamples() + tubes.latencySamples());

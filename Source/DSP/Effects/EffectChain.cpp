@@ -509,8 +509,23 @@ namespace p64
         runSlot(slotGain[7], bypass[7], buffer, dryTmp, [&](juce::AudioBuffer<float>& b) { tubes.process(b); });
 
         // master limiter: always-on safety net
+        auto peakOf = [&buffer]()
+            {
+                float pk = 0.0f;
+                for (int ch = 0; ch < juce::jmin(2, buffer.getNumChannels()); ++ch)
+                    pk = juce::jmax(pk, buffer.getMagnitude(ch, 0, buffer.getNumSamples()));
+                return pk;
+            };
+
+        const float before = peakOf();
         juce::dsp::AudioBlock<float> masterBlock(buffer);
         limiter.process(juce::dsp::ProcessContextReplacing<float>(masterBlock));
+        const float after = peakOf();
+
+        // only report when the limiter really pulled the level down
+        limiterGrDb.store(before > 0.891f && after > 1.0e-6f
+            ? juce::jmax(0.0f, juce::Decibels::gainToDecibels(before / after)) : 0.0f,
+            std::memory_order_relaxed);
     }
 
     double EffectChain::tailSeconds() const

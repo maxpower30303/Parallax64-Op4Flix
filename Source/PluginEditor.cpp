@@ -350,7 +350,9 @@ namespace p64
         voicesLabel.setText("VOICES " + juce::String(voices) + "/8", juce::dontSendNotification);
         voicesLed.setToggleState(voices > 0, juce::dontSendNotification);
 
-        limiterHold = juce::jmax(peak > 0.85f ? 1.0f : 0.0f, limiterHold * 0.9f);
+        // LED = the master limiter is actually reducing gain (with a short hold)
+        limiterHold = juce::jmax(processor.uiLimiter.load(std::memory_order_relaxed) > 0.1f ? 1.0f : 0.0f,
+            limiterHold * 0.9f);
         limiterLed.setToggleState(limiterHold > 0.05f, juce::dontSendNotification);
 
         if (page == Page::Engine)

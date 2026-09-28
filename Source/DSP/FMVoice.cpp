@@ -9,6 +9,9 @@ namespace p64
     static constexpr float kDeviation = 4.0f;
     // Headroom trim: four operators can sum up at full level per voice.
     static constexpr float kVoiceTrim = 0.5f;
+    // Output level of one voice (applied AFTER the soft clip, so the FM character stays
+    // the same). With the equal-power pan this is roughly 6 dB quieter than v0.3.93 overall.
+    static constexpr float kVoiceOut = 0.6f;
 
     FMVoice::FMVoice(FMSynthEngine& e, int idx) : engine(e), voiceIndex(idx)
     {
@@ -103,8 +106,8 @@ namespace p64
             // start at the target so the first block does not ramp from the old position
             const float w = engine.shared.width != nullptr ? engine.shared.width->load() : 0.0f;
             const float a = (panPos * w * 0.5f + 0.5f) * juce::MathConstants<float>::halfPi;
-            panGainL = std::cos(a) * juce::MathConstants<float>::sqrt2;   // centre = unity, so
-            panGainR = std::sin(a) * juce::MathConstants<float>::sqrt2;   // WIDTH 0 = old level
+            panGainL = std::cos(a);   // equal power: centre = -3 dB, never louder than the centre
+            panGainR = std::sin(a);
         }
 
         auto snap = [sr](juce::SmoothedValue<float>& sv, float v)
@@ -329,8 +332,8 @@ namespace p64
         // equal-power pan target for this block, ramped from the previous gains
         const float width = engine.shared.width != nullptr ? engine.shared.width->load(std::memory_order_relaxed) : 0.0f;
         const float pa = (panPos * width * 0.5f + 0.5f) * juce::MathConstants<float>::halfPi;
-        const float tgtL = std::cos(pa) * juce::MathConstants<float>::sqrt2;
-        const float tgtR = std::sin(pa) * juce::MathConstants<float>::sqrt2;
+        const float tgtL = std::cos(pa);
+        const float tgtR = std::sin(pa);
         const float invN = 1.0f / (float)numSamples;
         const float stepL = (tgtL - panGainL) * invN, stepR = (tgtR - panGainR) * invN;
 
@@ -439,7 +442,7 @@ namespace p64
             }
 
             // per-voice soft clip: the primary stability net of the free matrix
-            float s = softClip(sum * kVoiceTrim);
+            float s = softClip(sum * kVoiceTrim) * kVoiceOut;
 
             // per-voice filter: FM sum -> filter -> amp
             if (filterType != 0)

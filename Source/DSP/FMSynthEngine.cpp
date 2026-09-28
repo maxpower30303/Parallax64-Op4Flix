@@ -449,8 +449,10 @@ namespace p64
         for (int i = 0; i < n; ++i)
         {
             const float g = gainSmooth.getNextValue();
-            l[i] = dcL.process(softClip(l[i])) * g;
-            r[i] = dcR.process(softClip(r[i])) * g;
+            // master gain first, THEN the safety stage: turning MASTER down really
+            // lowers the distortion (the old order clipped before the gain)
+            l[i] = dcL.process(softKnee(l[i] * g));
+            r[i] = dcR.process(softKnee(r[i] * g));
         }
     }
 }

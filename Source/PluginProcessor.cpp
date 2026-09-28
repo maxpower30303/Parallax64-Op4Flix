@@ -110,10 +110,12 @@ void Parallax64Op4FlixAudioProcessor::processBlock(juce::AudioBuffer<float>& buf
     {
         buffer.clear();
         peak = 0.0f;
+        uiLimiter.store(0.0f, std::memory_order_relaxed);
     }
     else
     {
         fx.process(buffer, bpm);
+        uiLimiter.store(fx.limiterGrDb.load(std::memory_order_relaxed), std::memory_order_relaxed);
         peak = peakOf();
         fxIdleSamples = (inSilent && peak < kSilence)
             ? juce::jmin(fxIdleSamples + buffer.getNumSamples(), kIdleLimit)
