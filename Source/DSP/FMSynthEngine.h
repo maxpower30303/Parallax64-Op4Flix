@@ -81,6 +81,7 @@ namespace p64
             std::atomic<float>* matrix[16]{};   // index = src*4 + dst
             std::atomic<float>* masterGain = nullptr;
             std::atomic<float>* mono = nullptr;
+            std::atomic<float>* bend = nullptr;    // pitch bend range choice index
             std::atomic<float>* glide = nullptr;   // portamento time in seconds
             std::atomic<float> lastFreq{ 0.0f };   // frequency of the previously started note
             std::atomic<float>* width = nullptr;   // per-voice stereo spread

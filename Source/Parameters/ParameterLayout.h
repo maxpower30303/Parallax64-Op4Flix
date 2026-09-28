@@ -76,6 +76,7 @@ namespace p64
         flt(pid::amp ("release"), "Amp Release", arr, 0.350f);
 
         layout.add(std::make_unique<AudioParameterBool>(ParameterID{ pid::amp("mono"), v }, "Mono", false));
+        choice(pid::amp("bend"), "Pitch Bend Range", { "1", "2", "3", "5", "7", "12", "24" }, 1);
         NormalisableRange<float> glr(0.0f, 2.0f); glr.setSkewForCentre(0.2f);
         flt(pid::amp("glide"), "Glide Time", glr, 0.0f);
 

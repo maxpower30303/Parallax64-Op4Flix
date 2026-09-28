@@ -20,7 +20,7 @@ namespace p64
             || engine.shared.mono->load(std::memory_order_relaxed) < 0.5f;
     }
 
-    void FMVoice::startNote(int midiNote, float velocity, juce::SynthesiserSound*, int)
+    void FMVoice::startNote(int midiNote, float velocity, juce::SynthesiserSound*, int pitchWheel)
     {
         const double sr = getSampleRate();
 
@@ -52,6 +52,7 @@ namespace p64
         }
         velocityGain = 0.15f + 0.85f * velocity;
         velNorm = velocity;
+        wheelNorm = juce::jlimit(-1.0f, 1.0f, (float)(pitchWheel - 8192) / 8192.0f);   // new notes start bent
         keyNorm = juce::jlimit(0.0f, 1.0f, ((float)midiNote - 36.0f) / 60.0f);
         nyq = 0.45f * (float)sr;
 
@@ -196,8 +197,9 @@ namespace p64
 
     void FMVoice::pitchWheelMoved(int newValue)
     {
-        // +-2 semitones; only affects Ratio-mode ops (Fixed ops stay put)
-        bendFactor = std::pow(2.0f, (float)(newValue - 8192) / 8192.0f * 2.0f / 12.0f);
+        // range comes from the BEND choice (applied per block); only affects
+        // Ratio-mode ops, Fixed ops stay put
+        wheelNorm = juce::jlimit(-1.0f, 1.0f, (float)(newValue - 8192) / 8192.0f);
     }
 
     // amount > 0: source 0 -> (1-amt), source 1 -> full; amount < 0 inverts.
@@ -238,6 +240,12 @@ namespace p64
 
     void FMVoice::refreshBlockParams()
     {
+        {
+            static constexpr float ranges[7] = { 1.0f, 2.0f, 3.0f, 5.0f, 7.0f, 12.0f, 24.0f };
+            const int ri = juce::jlimit(0, 6, (int)engine.shared.bend->load(std::memory_order_relaxed));
+            bendFactor = wheelNorm == 0.0f ? 1.0f : std::exp2f(wheelNorm * ranges[ri] * (1.0f / 12.0f));
+        }
+
         computeMods();
         modCutS.setTargetValue(mCut);
         modPitchS.setTargetValue(mPitch);

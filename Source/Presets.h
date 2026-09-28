@@ -672,6 +672,48 @@ namespace p64::Presets
                                             { "filter.type", 4.0f }, { "filter.cutoff", 4000.0f },
                                             { "fx.dist.bypass", 0.0f }, { "fx.dist.drive", 0.35f }, { "fx.dist.mix", 0.4f },
                                             { "master.gain", -8.0f } }); } },
+
+                                        // ---------------- NEW IN 0.3.91: WAVES / MOD / MONO / WIDTH ----------------
+                                        { "64 Wheel Saw Brass", [](auto& s) { setAll(s, {
+                                            { "op1.level", 0.75f }, { "op1.attack", 0.03f }, { "op1.release", 0.2f },
+                                            { "op2.wave", 3.0f }, { "op2.level", 0.7f }, { "op2.attack", 0.05f },
+                                            { "op2.sustain", 0.7f }, { "op2.release", 0.2f },
+                                            { "matrix.s2d1", 0.4f },
+                                            { "mod1.src", 2.0f }, { "mod1.dst", 2.0f }, { "mod1.amt", 1.0f },
+                                            { "mod2.src", 1.0f }, { "mod2.dst", 6.0f }, { "mod2.amt", 0.35f },
+                                            { "filter.type", 1.0f }, { "filter.cutoff", 3500.0f },
+                                            { "amp.attack", 0.04f }, { "amp.release", 0.25f },
+                                            { "fx.reverb.bypass", 0.0f }, { "fx.reverb.mix", 0.18f } }); } },
+                                        { "65 Square Glide Lead", [](auto& s) { setAll(s, {
+                                            { "amp.mono", 1.0f }, { "amp.glide", 0.12f },
+                                            { "op1.wave", 4.0f }, { "op1.level", 0.6f }, { "op1.release", 0.2f },
+                                            { "op2.level", 0.3f }, { "op2.ratio", 2.0f }, { "op2.sustain", 0.6f },
+                                            { "matrix.s2d1", 0.3f },
+                                            { "filter.type", 1.0f }, { "filter.cutoff", 1500.0f },
+                                            { "mod1.src", 3.0f }, { "mod1.dst", 0.0f }, { "mod1.amt", 0.5f },
+                                            { "amp.release", 0.2f },
+                                            { "fx.delay.bypass", 0.0f }, { "fx.delay.mix", 0.2f },
+                                            { "fx.reverb.bypass", 0.0f }, { "fx.reverb.mix", 0.15f } }); } },
+                                        { "66 Wide Tri Pad", [](auto& s) { setAll(s, {
+                                            { "master.width", 0.85f },
+                                            { "op1.level", 0.7f }, { "op1.attack", 0.5f }, { "op1.release", 1.0f },
+                                            { "op2.wave", 5.0f }, { "op2.level", 0.35f }, { "op2.ratio", 2.0f },
+                                            { "op2.attack", 0.6f }, { "op2.release", 1.0f },
+                                            { "matrix.s2d1", 0.3f },
+                                            { "amp.attack", 0.6f }, { "amp.release", 1.3f },
+                                            { "fx.chorus.bypass", 0.0f }, { "fx.chorus.mix", 0.4f },
+                                            { "fx.reverb.bypass", 0.0f }, { "fx.reverb.mix", 0.3f } }); } },
+                                        { "67 Saw Glide Bass", [](auto& s) { setAll(s, {
+                                            { "amp.mono", 1.0f }, { "amp.glide", 0.06f },
+                                            { "op1.wave", 3.0f }, { "op1.level", 0.8f }, { "op1.release", 0.12f },
+                                            { "op2.level", 0.25f }, { "op2.ratio", 1.0f }, { "op2.decay", 0.15f },
+                                            { "op2.sustain", 0.2f },
+                                            { "matrix.s2d1", 0.25f },
+                                            { "filter.type", 2.0f }, { "filter.cutoff", 700.0f },
+                                            { "filter.env", 1.5f }, { "filter.decay", 0.25f }, { "filter.sustain", 0.2f },
+                                            { "mod1.src", 1.0f }, { "mod1.dst", 0.0f }, { "mod1.amt", 0.6f },
+                                            { "amp.release", 0.12f },
+                                            { "fx.dist.bypass", 0.0f }, { "fx.dist.drive", 0.25f }, { "fx.dist.mix", 0.4f } }); } },
         };
         return P;
     }

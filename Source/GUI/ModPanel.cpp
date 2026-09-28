@@ -7,7 +7,7 @@ ModPanel::ModPanel (juce::AudioProcessorValueTreeState& s,
     : Panel ("MOD  -  FILTER PER VOICE  -  LFO 1/2 GLOBAL WITH SYNC + ENVELOPE"),
       apvts (s),
       filterBox ("FILTER  -  FM SUM -> FILTER -> AMP"),
-      slotBox ("PERFORMANCE MOD  -  VELOCITY / MODWHEEL / AFTERTOUCH / KEY"),
+      slotBox ("PERFORMANCE MOD  -  VEL / MODWHEEL / AT / KEY"),
       lfoBox1 ("LFO 1  -  ENV SCALES DEPTH  -  RETRIG ON NOTE"),
       lfoBox2 ("LFO 2  -  ENV SCALES DEPTH  -  RETRIG ON NOTE"),
       lfoLed { { lfoUi0 }, { lfoUi1 } }
@@ -47,6 +47,17 @@ ModPanel::ModPanel (juce::AudioProcessorValueTreeState& s,
     fR = mkFader (filterBox, "release", "R");
 
     // ---- performance mod slots ----------------------------------------------
+    for (auto* t : { "1", "2", "3", "5", "7", "12", "24" })
+        bendBox.addItem (t, bendBox.getNumItems() + 1);
+    slotBox.addAndMakeVisible (bendBox);
+    bendAttach = std::make_unique<juce::ComboBoxParameterAttachment> (
+        *apvts.getParameter (pid::amp ("bend")), bendBox, nullptr);
+    bendLabel.setText ("BEND +-ST", juce::dontSendNotification);
+    bendLabel.setFont (Theme::font (13.0f));
+    bendLabel.setColour (juce::Label::textColourId, Theme::c (Theme::text));
+    bendLabel.setJustificationType (juce::Justification::centredRight);
+    slotBox.addAndMakeVisible (bendLabel);
+
     for (int i = 0; i < 4; ++i)
     {
         for (auto* t : { "OFF", "VELOCITY", "MODWHEEL", "AFTERTOUCH", "KEY" })
@@ -121,7 +132,11 @@ void ModPanel::resized()
 
     slotBox.setBounds (leftCol);
     {
-        auto sb = slotBox.getLocalBounds().reduced (10).withTrimmedTop (24);
+        auto full = slotBox.getLocalBounds().reduced (10);
+        auto head = full.removeFromTop (24);
+        bendBox.setBounds (head.removeFromRight (64).reduced (0, 1));
+        bendLabel.setBounds (head.removeFromRight (90));
+        auto sb = full;
         const int rowH = sb.getHeight() / 4;
         for (int i = 0; i < 4; ++i)
         {

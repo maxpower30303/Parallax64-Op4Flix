@@ -68,6 +68,7 @@ namespace p64
             shared.modSlot[i].dst = state.getRawParameterValue(pid::modSlot(i, "dst"));
             shared.modSlot[i].amt = state.getRawParameterValue(pid::modSlot(i, "amt"));
         }
+        shared.bend = state.getRawParameterValue(pid::amp("bend"));
         shared.glide = state.getRawParameterValue(pid::amp("glide"));
         shared.width = state.getRawParameterValue("master.width");
         shared.mono = state.getRawParameterValue(pid::amp("mono"));

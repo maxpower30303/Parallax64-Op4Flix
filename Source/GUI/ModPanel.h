@@ -53,6 +53,9 @@ namespace p64
 
         // performance modulation: 4 slots of SOURCE -> DEST @ AMOUNT
         Panel slotBox;
+        juce::ComboBox bendBox;
+        juce::Label bendLabel;
+        std::unique_ptr<juce::ComboBoxParameterAttachment> bendAttach;
         juce::ComboBox slotSrc[4], slotDst[4];
         juce::Slider slotAmt[4];
         std::unique_ptr<juce::ComboBoxParameterAttachment> slotSrcAttach[4], slotDstAttach[4];

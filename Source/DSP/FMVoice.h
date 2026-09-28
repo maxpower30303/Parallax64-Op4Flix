@@ -87,7 +87,8 @@ namespace p64
         juce::SmoothedValue<float> modCutS, modPitchS, modVolS, modOpS[4];
 
         float baseFreq = 440.0f;
-        float bendFactor = 1.0f;   // +-2 semitones
+        float wheelNorm = 0.0f;    // pitch wheel, -1..1
+        float bendFactor = 1.0f;   // from wheel x BEND range, refreshed per block
         float velocityGain = 1.0f;
         bool running = false;
 
