@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(Parallax64Op4Flix VERSION 0.3.94 LANGUAGES C CXX)
+project(Parallax64Op4Flix VERSION 0.3.95 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -95,3 +95,24 @@ target_link_libraries(Parallax64Op4Flix
 
 target_include_directories(Parallax64Op4Flix PUBLIC "${ASIO_SDK_DIR}/common")
 target_compile_definitions(Parallax64Op4Flix PUBLIC JUCE_ASIO=1)
+
+# ---- headless regression test (not part of the default build) ----
+#   cmake --build build --config Release --target P64Test
+juce_add_console_app(P64Test PRODUCT_NAME "P64Test")
+juce_generate_juce_header(P64Test)
+target_sources(P64Test PRIVATE Tests/P64Test.cpp)
+target_include_directories(P64Test PRIVATE Source)
+target_compile_definitions(P64Test PRIVATE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_ASIO=1
+    JUCE_USE_WINRT_MIDI=0)
+target_link_libraries(P64Test
+    PRIVATE
+        Parallax64Op4Flix
+        P64Data
+        juce::juce_audio_utils
+        juce::juce_dsp
+    PUBLIC
+        juce::juce_recommended_config_flags)
+set_target_properties(P64Test PROPERTIES EXCLUDE_FROM_ALL TRUE)

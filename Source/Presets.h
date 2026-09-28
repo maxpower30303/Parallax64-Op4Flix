@@ -5,6 +5,7 @@
 #include <vector>
 #include "Parameters/ParameterIDs.h"
 #include "PresetsExtra.h"
+#include "PresetLevels.h"
 
 namespace p64::Presets
 {
@@ -717,7 +718,7 @@ namespace p64::Presets
                                             { "master.gain", -8.0f } }); } },
 
                                         // ---------------- NEW IN 0.3.91: WAVES / MOD / MONO / WIDTH ----------------
-                                        { "64 Wheel Saw Brass", [](auto& s) { setAll(s, {
+                                        { "BR Wheel Saw Brass", [](auto& s) { setAll(s, {
                                             { "op1.level", 0.75f }, { "op1.attack", 0.03f }, { "op1.release", 0.2f },
                                             { "op2.wave", 3.0f }, { "op2.level", 0.7f }, { "op2.attack", 0.05f },
                                             { "op2.sustain", 0.7f }, { "op2.release", 0.2f },
@@ -727,7 +728,7 @@ namespace p64::Presets
                                             { "filter.type", 1.0f }, { "filter.cutoff", 3500.0f },
                                             { "amp.attack", 0.04f }, { "amp.release", 0.25f },
                                             { "fx.reverb.bypass", 0.0f }, { "fx.reverb.mix", 0.18f } }); } },
-                                        { "65 Square Glide Lead", [](auto& s) { setAll(s, {
+                                        { "LD Square Glide", [](auto& s) { setAll(s, {
                                             { "amp.mono", 1.0f }, { "amp.glide", 0.12f },
                                             { "op1.wave", 4.0f }, { "op1.level", 0.6f }, { "op1.release", 0.2f },
                                             { "op2.level", 0.3f }, { "op2.ratio", 2.0f }, { "op2.sustain", 0.6f },
@@ -737,7 +738,7 @@ namespace p64::Presets
                                             { "amp.release", 0.2f },
                                             { "fx.delay.bypass", 0.0f }, { "fx.delay.mix", 0.2f },
                                             { "fx.reverb.bypass", 0.0f }, { "fx.reverb.mix", 0.15f } }); } },
-                                        { "66 Wide Tri Pad", [](auto& s) { setAll(s, {
+                                        { "PD Wide Tri Pad", [](auto& s) { setAll(s, {
                                             { "master.width", 0.85f },
                                             { "op1.level", 0.7f }, { "op1.attack", 0.5f }, { "op1.release", 1.0f },
                                             { "op2.wave", 5.0f }, { "op2.level", 0.35f }, { "op2.ratio", 2.0f },
@@ -746,7 +747,7 @@ namespace p64::Presets
                                             { "amp.attack", 0.6f }, { "amp.release", 1.3f },
                                             { "fx.chorus.bypass", 0.0f }, { "fx.chorus.mix", 0.4f },
                                             { "fx.reverb.bypass", 0.0f }, { "fx.reverb.mix", 0.3f } }); } },
-                                        { "67 Saw Glide Bass", [](auto& s) { setAll(s, {
+                                        { "BS Saw Glide Bass", [](auto& s) { setAll(s, {
                                             { "amp.mono", 1.0f }, { "amp.glide", 0.06f },
                                             { "op1.wave", 3.0f }, { "op1.level", 0.8f }, { "op1.release", 0.12f },
                                             { "op2.level", 0.25f }, { "op2.ratio", 1.0f }, { "op2.decay", 0.15f },
@@ -777,6 +778,21 @@ namespace p64::Presets
             {
                 v.push_back({ name, [params](juce::AudioProcessorValueTreeState& st) { setEach(st, params); } });
             });
+
+        // level trim per preset (PresetLevels.h): evens out the loudness of the bank
+        for (auto& e : v)
+        {
+            const float trim = levelTrimDb(e.name);
+            if (trim == 0.0f)
+                continue;
+            auto orig = e.apply;
+            e.apply = [orig, trim](juce::AudioProcessorValueTreeState& st)
+                {
+                    orig(st);
+                    const float g = st.getRawParameterValue("master.gain")->load();
+                    set(st, "master.gain", juce::jlimit(-60.0f, 6.0f, g + trim));
+                };
+        }
 
         // category order first, alphabetical inside a category
         std::stable_sort(v.begin(), v.end(), [](const Preset& a, const Preset& b)
