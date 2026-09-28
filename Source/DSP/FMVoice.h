@@ -1,0 +1,83 @@
+#pragma once
+#include <JuceHeader.h>
+#include "FmOperator.h"
+
+namespace p64
+{
+    class FMSynthEngine;
+
+    class FMVoice : public juce::SynthesiserVoice
+    {
+    public:
+        explicit FMVoice(FMSynthEngine& engine);
+
+        bool canPlaySound(juce::SynthesiserSound*) override { return true; }
+        // JUCE 9: startNote now takes the current pitch wheel position as 4th arg
+        void startNote(int midiNote, float velocity, juce::SynthesiserSound*, int currentPitchWheelPosition) override;
+        void stopNote(float velocity, bool allowTailOff) override;
+        void pitchWheelMoved(int newValue) override;
+        void controllerMoved(int, int) override {}
+        bool isVoiceActive() const override { return ampEnv.isActive(); }
+        void renderNextBlock(juce::AudioBuffer<float>&, int startSample, int numSamples) override;
+
+    private:
+        void refreshBlockParams();
+
+        FMSynthEngine& engine;
+        FmOperator ops[4];
+        Adsr ampEnv;
+
+        // Minimal TPT state-variable filter (trapezoidal integration, exact
+        // bilinear response, unconditionally stable for k > 0). One instance
+        // gives lowpass/bandpass/highpass/notch from the same state pair;
+        // LP24 simply chains two instances. Own implementation on purpose:
+        // immune to JUCE version differences in dsp::StateVariableTPTFilter.
+        struct SvfState
+        {
+            float s1 = 0.0f, s2 = 0.0f;
+
+            void reset() { s1 = 0.0f; s2 = 0.0f; }
+
+            // type: 0 = lowpass, 3 = bandpass, 4 = highpass, 5 = notch
+            float process(float x, float g, float k, int type)
+            {
+                const float h = 0.5f * g;
+                const float bp = (s1 + h * (x - s2)) / (1.0f + h * k + h * h);
+                const float lp = s2 + h * bp;
+                const float hp = x - k * bp - lp;
+                s1 += g * hp;
+                s2 += g * bp;
+
+                switch (type)
+                {
+                case 3:  return bp;             // bandpass
+                case 4:  return hp;             // highpass
+                case 5:  return x - k * bp;     // notch (= hp + lp)
+                default: return lp;             // lowpass
+                }
+            }
+        };
+
+        SvfState svfA, svfB;   // svfB is only used for the LP24 second stage
+        Adsr filterEnv;
+        int  filterType = 0;
+        bool lp24 = false;
+        float kt = 1.0f;          // keytrack factor, per block
+        float nyq = 20000.0f;     // cutoff clamp, set on note start
+
+        // per-voice parameter smoothers (~20 ms) for click-free automation
+        juce::SmoothedValue<float> matrixSmooth[16];
+        juce::SmoothedValue<float> levelSmooth[4];
+        juce::SmoothedValue<float> ratioSmooth[4];
+        juce::SmoothedValue<float> cutoffS, resoS, envAmtS;
+        juce::SmoothedValue<float> pitch1S, pitch2S, cut1S, cut2S, trem1S, trem2S;
+
+        int   modes[4] = { 0, 0, 0, 0 };
+        float fixedHz[4] = { 220.0f, 220.0f, 220.0f, 220.0f };
+
+        float baseFreq = 440.0f;
+        float bendFactor = 1.0f;   // +-2 semitones
+        float velocityGain = 1.0f;
+        bool running = false;
+    };
+}
