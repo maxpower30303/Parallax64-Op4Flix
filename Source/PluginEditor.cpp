@@ -332,6 +332,11 @@ namespace p64
 
     void Parallax64Op4FlixAudioProcessorEditor::timerCallback()
     {
+        // MIDI LEARN: the audio thread only captures the CC number (learnCC) and never
+        // touches the parameter map itself - completing the mapping happens here, on the
+        // message thread, once a CC has come in since startLearn() was called.
+        processor.completeLearnIfPending();
+
         const float peak = processor.uiPeak.load(std::memory_order_relaxed);
         const int nf = processor.engine.shared.noteFlash.load(std::memory_order_relaxed);
         const int delta = nf - lastNoteFlash;
