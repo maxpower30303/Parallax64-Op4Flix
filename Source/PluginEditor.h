@@ -223,6 +223,18 @@ namespace p64
 
         // header: logo image (embedded PNG) with the text title as fallback
         juce::ImageComponent logo;
+
+        // transparent click area over the logo / title: opens the licence box
+        struct ClickArea : juce::Component
+        {
+            ClickArea() { setMouseCursor(juce::MouseCursor::PointingHandCursor); }
+            void mouseUp(const juce::MouseEvent& e) override
+            {
+                if (onClick && e.mouseWasClicked() && contains(e.getPosition()))
+                    onClick();
+            }
+            std::function<void()> onClick;
+        } logoHit;
         juce::Label titleLabel, voicesLabel, limiterLabel;
         juce::TextButton presetPrev{ "<" }, presetNext{ ">" };
         juce::TextButton tabEngine{ "ENGINE" }, tabMod{ "MOD" }, tabEnv{ "ENV" },

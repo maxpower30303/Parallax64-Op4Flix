@@ -97,6 +97,21 @@ namespace p64
         canvas.addAndMakeVisible(presetPrev);
         canvas.addAndMakeVisible(presetNext);
 
+        logoHit.onClick = []
+            {
+                juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::NoIcon, "LICENSE",
+                    "Brand:   Parallax64\n"
+                    "Maker:   Flix\n"
+                    "Product: Parallax64 // Op4Flix  v" JucePlugin_VersionString "\n\n"
+                    "License: MIT License\n"
+                    "(c) 2026 Flix / Parallax64\n\n"
+                    "Free to use, copy, modify and distribute, provided the\n"
+                    "copyright notice and licence text are kept.\n"
+                    "Provided \"as is\", without warranty of any kind.\n\n"
+                    "Source: github.com/maxpower30303/Parallax64-Op4Flix");
+            };
+        canvas.addAndMakeVisible(logoHit);   // added last so it sits on top of logo/title
+
         aboutButton.onClick = [this]
             {
                 auto* aw = new juce::AlertWindow("ABOUT",
@@ -105,7 +120,7 @@ namespace p64
                     "matrix, Solar System performance view, filter,\n"
                     "2 LFOs, 8-step arpeggiator, tube warmth stage\n"
                     "and MIDI learn.\n\n"
-                    "(c) 2026 Flix / Parallax64. All rights reserved.\n\n"
+                    "(c) 2026 Flix / Parallax64. MIT License (click the logo).\n\n"
                     "This software was created with AI assistance (architecture,\n"
                     "DSP and GUI). Concept, sound design and final product:\n"
                     "Flix.\n\n"
@@ -285,6 +300,8 @@ namespace p64
         titleLabel.setVisible(logo.getImage().isNull());
 #endif
         titleLabel.setBounds(14, 10, 300, 30);
+        logoHit.setBounds(14, 6, 400, 38);
+        logoHit.toFront(false);
 
         tabEngine.setBounds(424, 14, 92, 24);
         tabMod.setBounds(522, 14, 68, 24);
