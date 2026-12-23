@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(Parallax64Op4Flix VERSION 0.3.98 LANGUAGES C CXX)
+project(Parallax64Op4Flix VERSION 0.3.99 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

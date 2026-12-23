@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Parallax64 // Op4Flix, (c) 2026 Flix / Parallax64 - see LICENSE and NOTICE
 // Headless regression test for Parallax64-Op4Flix.
 //
 // Loads every factory preset into a real processor instance, renders notes and checks

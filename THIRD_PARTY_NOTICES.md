@@ -1,14 +1,10 @@
 # Third-party components and licensing
 
-**Parallax64 // Op4Flix source code** (everything in `Source/`, `Tests/`, `CMakeLists.txt`):
-MIT License, (c) 2026 Flix / Parallax64 - see [LICENSE](LICENSE).
-
-**Binaries (VST3 / Standalone) built from this repository are a combined work with JUCE and are
-therefore distributed under the GNU Affero General Public License v3 (AGPLv3).**
-MIT code may be combined with AGPLv3 code; the combined binary must follow the AGPLv3, which includes
-offering the complete corresponding source (this repository) to every recipient of the binary.
-Anyone who wants to ship binaries without the AGPLv3 obligations needs a commercial JUCE licence
-from the JUCE vendor.
+**Parallax64 // Op4Flix** (source code and binaries): GNU Affero General Public License v3 or later,
+(c) 2026 Flix / Parallax64 - see [LICENSE](LICENSE) and [NOTICE](NOTICE). Releases before 0.3.99 stated MIT
+for the source; from 0.3.99 on the whole project is AGPLv3, which is also what JUCE's open-source
+licence requires for the combined plugin. Recipients of a binary must be offered the complete corresponding
+source (this repository).
 
 | Component | Used for | Licence | Included in repo |
 |---|---|---|---|

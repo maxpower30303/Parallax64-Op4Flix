@@ -43,7 +43,6 @@ build/P64Test_artefacts/Release/P64Test.exe          # add --trims to print per-
 
 ## Licence
 
-The source code of this repository is MIT licensed, see [LICENSE](LICENSE). Because the plugin is built
-with JUCE, **binaries are distributed under the AGPLv3** (the same situation as other open-source JUCE synths).
-Details, third-party components, the IBM Plex Mono font licence (OFL) and the ASIO notes:
+GNU AGPLv3 or later (source and binaries), see [LICENSE](LICENSE) and [NOTICE](NOTICE). This matches the
+open-source licence of JUCE, which the plugin is built with (like other open-source JUCE synths). Details, third-party components, the IBM Plex Mono font licence (OFL) and the ASIO notes:
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
