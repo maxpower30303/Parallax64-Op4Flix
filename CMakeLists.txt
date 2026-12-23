@@ -1,13 +1,29 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(Parallax64Op4Flix VERSION 0.3.97 LANGUAGES C CXX)
+project(Parallax64Op4Flix VERSION 0.3.98 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# ---- ASIO (Standalone target) ----
-set(ASIO_SDK_DIR "C:/ASIO/ASIOSDK")
-set(JUCE_ASIO_SDK_PATH "${ASIO_SDK_DIR}")
+# ---- external dependencies (override on the command line, see README.md) ----
+#   -DP64_JUCE_DIR=/path/to/JUCE        JUCE checkout (required)
+#   -DP64_ASIO_SDK_DIR=/path/to/ASIOSDK Steinberg ASIO SDK (optional, Windows standalone only)
+set(P64_JUCE_DIR "D:/AUDIO/JUCE" CACHE PATH "Path to the JUCE source tree")
+set(P64_ASIO_SDK_DIR "C:/ASIO/ASIOSDK" CACHE PATH "Path to the Steinberg ASIO SDK (optional)")
+
+if (NOT EXISTS "${P64_JUCE_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR "JUCE not found at '${P64_JUCE_DIR}'. Pass -DP64_JUCE_DIR=<path to JUCE>.")
+endif()
+
+set(P64_USE_ASIO OFF)
+if (WIN32 AND EXISTS "${P64_ASIO_SDK_DIR}/common")
+    set(P64_USE_ASIO ON)
+    set(ASIO_SDK_DIR "${P64_ASIO_SDK_DIR}")
+    set(JUCE_ASIO_SDK_PATH "${ASIO_SDK_DIR}")
+    message(STATUS "ASIO SDK found: ${ASIO_SDK_DIR}")
+else()
+    message(STATUS "ASIO SDK not found - building without ASIO")
+endif()
 
 # ---- brand fonts (Regular required, Bold optional but recommended) ----
 set(P64_SOURCES Resources/fonts/IBMPlexMono-Regular.ttf)
@@ -37,7 +53,7 @@ else()
     message(STATUS "App icon PNG not found - build continues without icon")
 endif()
 
-add_subdirectory("D:/AUDIO/JUCE" JUCE)
+add_subdirectory("${P64_JUCE_DIR}" JUCE)
 
 juce_add_binary_data(P64Data SOURCES ${P64_SOURCES})
 
@@ -93,8 +109,10 @@ target_link_libraries(Parallax64Op4Flix
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags)
 
-target_include_directories(Parallax64Op4Flix PUBLIC "${ASIO_SDK_DIR}/common")
-target_compile_definitions(Parallax64Op4Flix PUBLIC JUCE_ASIO=1)
+if (P64_USE_ASIO)
+    target_include_directories(Parallax64Op4Flix PUBLIC "${ASIO_SDK_DIR}/common")
+    target_compile_definitions(Parallax64Op4Flix PUBLIC JUCE_ASIO=1)
+endif()
 
 # ---- headless regression test (not part of the default build) ----
 #   cmake --build build --config Release --target P64Test
@@ -105,7 +123,6 @@ target_include_directories(P64Test PRIVATE Source)
 target_compile_definitions(P64Test PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
-    JUCE_ASIO=1
     JUCE_USE_WINRT_MIDI=0)
 target_link_libraries(P64Test
     PRIVATE

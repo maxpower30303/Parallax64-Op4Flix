@@ -103,10 +103,11 @@ namespace p64
                     "Brand:   Parallax64\n"
                     "Maker:   Flix\n"
                     "Product: Parallax64 // Op4Flix  v" JucePlugin_VersionString "\n\n"
-                    "License: MIT License\n"
+                    "License: MIT License (source code)\n"
                     "(c) 2026 Flix / Parallax64\n\n"
-                    "Free to use, copy, modify and distribute, provided the\n"
-                    "copyright notice and licence text are kept.\n"
+                    "Built with JUCE: distributed binaries are covered by the\n"
+                    "GNU AGPLv3; the complete source is available below.\n"
+                    "Font: IBM Plex Mono (SIL OFL 1.1).\n"
                     "Provided \"as is\", without warranty of any kind.\n\n"
                     "Source: github.com/maxpower30303/Parallax64-Op4Flix");
             };
